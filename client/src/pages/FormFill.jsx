@@ -58,6 +58,14 @@ export default function FormFill({ activeDivision }) {
   const [customClientInput, setCustomClientInput] = useState('');
   const [repeatCounts, setRepeatCounts] = useState({});
 
+  const draftIdParam = searchParams.get('draftId');
+  const duplicateIdParam = searchParams.get('duplicateId');
+  const reviseIdParam = searchParams.get('reviseId');
+  const [activeDraftId, setActiveDraftId] = useState(draftIdParam || null);
+  const [parentRevision, setParentRevision] = useState(null);
+  const [draftSavedMsg, setDraftSavedMsg] = useState('');
+  const [savingDraft, setSavingDraft] = useState(false);
+
   // Multi-signatures state
   const [signatures, setSignatures] = useState([]);
   const [photos, setPhotos] = useState([]);
@@ -163,6 +171,63 @@ export default function FormFill({ activeDivision }) {
             if (matchedDiv) setSelectedDivision(matchedDiv);
           } else if (dList.length > 0) {
             setSelectedDivision(dList[0]);
+          }
+
+          // Load pre-filled responses if resuming a draft, duplicating, or revising a previously signed form
+          const sourceSubId = draftIdParam || duplicateIdParam || reviseIdParam;
+          if (sourceSubId) {
+            try {
+              const subRes = await fetch(`/api/forms/submissions/${sourceSubId}`, { headers });
+              if (subRes.ok) {
+                const subData = await subRes.json();
+                setParentRevision(subData.revision || 1);
+                if (subData.job_id) {
+                  setSelectedJob((prev) =>
+                    prev?.id === subData.job_id
+                      ? prev
+                      : { id: subData.job_id, job_number: subData.job_number, title: subData.job_title }
+                  );
+                }
+                if (subData.division_id) {
+                  const foundDiv = dList.find((d) => String(d.id) === String(subData.division_id));
+                  if (foundDiv) setSelectedDivision(foundDiv);
+                }
+                let parsed = [];
+                try {
+                  parsed =
+                    typeof subData.submission_data === 'string'
+                      ? JSON.parse(subData.submission_data)
+                      : subData.submission_data || [];
+                } catch {
+                  parsed = [];
+                }
+                if (Array.isArray(parsed)) {
+                  const restored = {};
+                  const restoredRepeats = {};
+                  parsed.forEach((item) => {
+                    if (item?.id !== undefined) {
+                      restored[item.id] = item.value;
+                      const match = String(item.id).match(/__rep_(\d+)$/);
+                      if (match && item.section) {
+                        const baseSec = String(item.section).replace(/\s*\(Entry #\d+\)$/, '');
+                        const idx = Number(match[1]);
+                        if (!restoredRepeats[baseSec] || idx > restoredRepeats[baseSec]) {
+                          restoredRepeats[baseSec] = idx;
+                        }
+                      }
+                    }
+                  });
+                  setResponses((prev) => ({ ...prev, ...restored }));
+                  if (Object.keys(restoredRepeats).length > 0) {
+                    setRepeatCounts(restoredRepeats);
+                  }
+                } else if (parsed && typeof parsed === 'object') {
+                  setResponses((prev) => ({ ...prev, ...parsed }));
+                }
+              }
+            } catch (subErr) {
+              console.warn('Could not load source submission:', subErr.message);
+            }
           }
         }
       } catch (err) {
@@ -281,7 +346,9 @@ export default function FormFill({ activeDivision }) {
           divisionId: selectedDivision ? selectedDivision.id : (form.division_id || null),
           submittedAt: formDateTime ? new Date(formDateTime).toISOString() : undefined,
           responses: formattedResponses,
-          signatures: allSignatures
+          signatures: allSignatures,
+          draftId: activeDraftId || null,
+          parentSubmissionId: reviseIdParam ? Number(reviseIdParam) : null
         })
       });
 
@@ -297,6 +364,37 @@ export default function FormFill({ activeDivision }) {
       alert('Submission error: ' + err.message);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    setSavingDraft(true);
+    setDraftSavedMsg('');
+    try {
+      const res = await fetch(`/api/forms/${id}/draft`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          draftId: activeDraftId || null,
+          jobId: selectedJob ? selectedJob.id : null,
+          divisionId: selectedDivision ? selectedDivision.id : (form?.division_id || null),
+          responses
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActiveDraftId(data.draftId);
+        setDraftSavedMsg('Saved as In Progress! You can resume this form anytime from Forms.');
+      } else {
+        alert(data.error || 'Failed to save draft');
+      }
+    } catch (err) {
+      alert('Error saving draft: ' + err.message);
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -1035,7 +1133,20 @@ export default function FormFill({ activeDivision }) {
         )}
 
         {/* 5. Bottom Actions */}
-        <div className="flex items-center justify-between pt-3 pb-8">
+        {(activeDraftId || duplicateIdParam || reviseIdParam || draftSavedMsg) && (
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold">
+              {draftSavedMsg ||
+                (reviseIdParam
+                  ? `Creating Revision (v${(parentRevision || 1) + 1}) of Submission #${reviseIdParam}`
+                  : duplicateIdParam
+                  ? `Duplicated from Previously Signed Form #${duplicateIdParam}`
+                  : `Resuming In-Progress Draft #${activeDraftId}`)}
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 pb-8">
           <Link
             to="/forms"
             className="text-xs font-semibold text-slate-500 hover:text-slate-800"
@@ -1043,14 +1154,25 @@ export default function FormFill({ activeDivision }) {
             Cancel
           </Link>
 
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handleSignAndSaveClick}
-            className="px-8 py-2.5 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-extrabold rounded uppercase tracking-wider text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
-          >
-            {submitting ? 'Submitting & Stamping...' : 'SIGN & SAVE'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={savingDraft || submitting}
+              onClick={handleSaveDraft}
+              className="px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold rounded uppercase tracking-wider text-xs transition cursor-pointer disabled:opacity-50"
+            >
+              {savingDraft ? 'Saving Draft...' : 'Save In Progress'}
+            </button>
+
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSignAndSaveClick}
+              className="px-8 py-2.5 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-extrabold rounded uppercase tracking-wider text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
+            >
+              {submitting ? 'Submitting & Stamping...' : 'SIGN & SAVE'}
+            </button>
+          </div>
         </div>
       </div>
 

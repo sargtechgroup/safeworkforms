@@ -93,6 +93,77 @@ router.get('/pending-signatures', authenticateToken, async (req, res) => {
   }
 });
 
+// GET /api/forms/in-progress - List in-progress draft forms
+router.get('/in-progress', authenticateToken, async (req, res) => {
+  try {
+    const companyId = req.user.companyId || 1;
+    let query = `
+      SELECT fs.id, fs.form_id, fs.job_id, fs.division_id, fs.submitted_at, fs.revision,
+             cf.title as form_title,
+             j.job_number, j.title as job_title,
+             d.name as division_name,
+             u.first_name, u.last_name
+      FROM form_submissions fs
+      JOIN custom_forms cf ON fs.form_id = cf.id
+      LEFT JOIN jobs j ON fs.job_id = j.id
+      LEFT JOIN divisions d ON fs.division_id = d.id
+      JOIN users u ON fs.technician_id = u.id
+      WHERE fs.company_id = ? AND fs.status = 'in_progress'
+    `;
+    const params = [companyId];
+    if (req.user.role === 'technician') {
+      query += ' AND fs.technician_id = ?';
+      params.push(req.user.id);
+    }
+    query += ' ORDER BY fs.submitted_at DESC';
+
+    const [rows] = await pool.query(query, params);
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/forms/submissions/:subId - Load submission data for Resume Draft, Duplicate, or Revision
+router.get('/submissions/:subId', authenticateToken, async (req, res, next) => {
+  if (!/^\d+$/.test(req.params.subId)) return next();
+  try {
+    const companyId = req.user.companyId || 1;
+    const [rows] = await pool.query(
+      `SELECT fs.*, cf.title as form_title, j.job_number, j.title as job_title, d.name as division_name
+       FROM form_submissions fs
+       JOIN custom_forms cf ON fs.form_id = cf.id
+       LEFT JOIN jobs j ON fs.job_id = j.id
+       LEFT JOIN divisions d ON fs.division_id = d.id
+       WHERE fs.id = ? AND fs.company_id = ?`,
+      [req.params.subId, companyId]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Submission not found' });
+    }
+    res.json(rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/forms/submissions/:subId/draft - Delete an in-progress draft
+router.delete('/submissions/:subId/draft', authenticateToken, async (req, res) => {
+  try {
+    const companyId = req.user.companyId || 1;
+    const [result] = await pool.query(
+      "DELETE FROM form_submissions WHERE id = ? AND company_id = ? AND status = 'in_progress'",
+      [req.params.subId, companyId]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: 'Draft not found' });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/forms/:id - Get form template definition
 router.get('/:id', authenticateToken, async (req, res) => {
   try {
@@ -204,12 +275,60 @@ router.post('/convert', authenticateToken, requireAdmin, uploadConvert.single('f
   }
 });
 
+// POST /api/forms/:id/draft - Save or update an in-progress form draft
+router.post('/:id/draft', authenticateToken, async (req, res) => {
+  try {
+    const formId = req.params.id;
+    const companyId = req.user.companyId || 1;
+    const { draftId, jobId, divisionId, responses } = req.body;
+
+    const [forms] = await pool.query(
+      'SELECT id, division_id FROM custom_forms WHERE id = ? AND company_id = ?',
+      [formId, companyId]
+    );
+    if (forms.length === 0) return res.status(404).json({ error: 'Form not found' });
+
+    let resolvedJobId = jobId || null;
+    if (!resolvedJobId && responses && typeof responses === 'object') {
+      const [companyJobs] = await pool.query('SELECT id, job_number FROM jobs WHERE company_id = ?', [companyId]);
+      const responseValues = Object.values(responses).map((v) => String(v || '').trim()).filter(Boolean);
+      const matchedJob = companyJobs.find((j) =>
+        responseValues.some((val) => val === j.job_number || val.startsWith(`${j.job_number} `))
+      );
+      if (matchedJob) resolvedJobId = matchedJob.id;
+    }
+
+    const now = new Date();
+    if (draftId) {
+      const [upd] = await pool.query(
+        `UPDATE form_submissions
+         SET job_id = ?, division_id = ?, submission_data = ?, submitted_at = ?
+         WHERE id = ? AND company_id = ? AND status = 'in_progress'`,
+        [resolvedJobId, divisionId || forms[0].division_id || null, JSON.stringify(responses || {}), now, draftId, companyId]
+      );
+      if (upd.affectedRows > 0) {
+        return res.json({ draftId: Number(draftId), message: 'In-progress draft updated' });
+      }
+    }
+
+    const [ins] = await pool.query(
+      `INSERT INTO form_submissions (company_id, form_id, job_id, division_id, technician_id, submission_data, status, submitted_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'in_progress', ?)`,
+      [companyId, formId, resolvedJobId, divisionId || forms[0].division_id || null, req.user.id, JSON.stringify(responses || {}), now]
+    );
+
+    res.status(201).json({ draftId: ins.insertId, message: 'Form saved as In Progress' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // POST /api/forms/:id/submit - Submit form with multi-signatures & remote token
 router.post('/:id/submit', authenticateToken, async (req, res) => {
   try {
     const formId = req.params.id;
     const companyId = req.user.companyId || 1;
-    const { jobId, divisionId, folderId, responses, signatures = [], signatureData, signerName, signerType, subcontractorCompany } = req.body;
+    const { jobId, divisionId, folderId, responses, signatures = [], signatureData, signerName, signerType, subcontractorCompany, draftId, parentSubmissionId } = req.body;
 
     const [forms] = await pool.query(
       `SELECT cf.*, d.name as division_name 
@@ -289,25 +408,68 @@ router.post('/:id/submit', authenticateToken, async (req, res) => {
       console.error('Error generating PDF:', pdfErr);
     }
 
-    // Save form submission
-    const [subResult] = await pool.query(
-      `INSERT INTO form_submissions (company_id, form_id, job_id, division_id, folder_id, technician_id, submission_data, pdf_path, remote_token, status, submitted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'signed', ?)`,
-      [
-        companyId,
-        formId,
-        resolvedJobId,
-        divisionId || form.division_id || null,
-        folderId || null,
-        req.user.id,
-        JSON.stringify(responses),
-        pdfPath,
-        remoteToken,
-        now
-      ]
-    );
+    // Resolve revision if revising a previous submission
+    let revision = 1;
+    let resolvedParentId = parentSubmissionId ? Number(parentSubmissionId) : null;
+    if (resolvedParentId) {
+      const [parentRows] = await pool.query(
+        'SELECT id, revision FROM form_submissions WHERE id = ? AND company_id = ?',
+        [resolvedParentId, companyId]
+      );
+      if (parentRows.length > 0) {
+        revision = (Number(parentRows[0].revision) || 1) + 1;
+      } else {
+        resolvedParentId = null;
+      }
+    }
 
-    const submissionId = subResult.insertId;
+    // Save or finalize form submission (if resuming an in_progress draft, promote it to signed)
+    let submissionId;
+    if (draftId) {
+      const [upd] = await pool.query(
+        `UPDATE form_submissions
+         SET job_id = ?, division_id = ?, folder_id = ?, submission_data = ?, pdf_path = ?, remote_token = ?, status = 'signed', revision = ?, parent_submission_id = ?, submitted_at = ?
+         WHERE id = ? AND company_id = ? AND status = 'in_progress'`,
+        [
+          resolvedJobId,
+          divisionId || form.division_id || null,
+          folderId || null,
+          JSON.stringify(responses),
+          pdfPath,
+          remoteToken,
+          revision,
+          resolvedParentId,
+          now,
+          draftId,
+          companyId
+        ]
+      );
+      if (upd.affectedRows > 0) {
+        submissionId = Number(draftId);
+      }
+    }
+
+    if (!submissionId) {
+      const [subResult] = await pool.query(
+        `INSERT INTO form_submissions (company_id, form_id, job_id, division_id, folder_id, technician_id, submission_data, pdf_path, remote_token, status, revision, parent_submission_id, submitted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'signed', ?, ?, ?)`,
+        [
+          companyId,
+          formId,
+          resolvedJobId,
+          divisionId || form.division_id || null,
+          folderId || null,
+          req.user.id,
+          JSON.stringify(responses),
+          pdfPath,
+          remoteToken,
+          revision,
+          resolvedParentId,
+          now
+        ]
+      );
+      submissionId = subResult.insertId;
+    }
 
     // Save all signatures
     for (const sig of allSigners) {
@@ -759,7 +921,7 @@ router.get('/submissions/history', authenticateToken, async (req, res) => {
     const { startDate, endDate, jobId, divisionId, technicianId } = req.query;
 
     let query = `
-      SELECT fs.id, fs.submitted_at, fs.pdf_path, fs.remote_token, fs.status, fs.submission_data,
+      SELECT fs.id, fs.form_id, fs.submitted_at, fs.pdf_path, fs.remote_token, fs.status, fs.revision, fs.parent_submission_id, fs.submission_data,
              cf.title as form_title,
              j.job_number, j.title as job_title,
              d.name as division_name,
@@ -772,13 +934,17 @@ router.get('/submissions/history', authenticateToken, async (req, res) => {
       LEFT JOIN divisions d ON fs.division_id = d.id
       JOIN users u ON fs.technician_id = u.id
       LEFT JOIN signatures s ON fs.id = s.submission_id
-      WHERE fs.company_id = ?
+      WHERE fs.company_id = ? AND fs.status != 'in_progress'
     `;
     const params = [companyId];
 
     if (req.user.role === 'technician') {
-      query += ` AND fs.technician_id = ?`;
-      params.push(req.user.id);
+      query += ` AND (
+        fs.technician_id = ?
+        OR EXISTS (SELECT 1 FROM signatures sig WHERE sig.submission_id = fs.id AND sig.user_id = ?)
+        OR EXISTS (SELECT 1 FROM signature_requests sr WHERE sr.submission_id = fs.id AND (sr.recipient_user_id = ? OR sr.recipient_email = ?))
+      )`;
+      params.push(req.user.id, req.user.id, req.user.id, req.user.email);
     } else if (technicianId) {
       query += ` AND fs.technician_id = ?`;
       params.push(technicianId);
@@ -810,7 +976,7 @@ router.get('/submissions/history', authenticateToken, async (req, res) => {
 
     // Also include signed JSA / SWP / safety resource PDFs from document_signoffs
     let resQuery = `
-      SELECT ds.id, ds.signed_at as submitted_at, COALESCE(ds.pdf_path, d.file_path) as pdf_path, ds.signer_name,
+      SELECT ds.id, ds.document_id, ds.signed_at as submitted_at, COALESCE(ds.pdf_path, d.file_path) as pdf_path, ds.signer_name,
              d.title as doc_title,
              COALESCE(
                f.name,
@@ -860,6 +1026,7 @@ router.get('/submissions/history', authenticateToken, async (req, res) => {
       const [rRows] = await pool.query(resQuery, resParams);
       resourceRows = rRows.map((r) => ({
         id: `doc_${r.id}`,
+        document_id: r.document_id,
         submitted_at: r.submitted_at,
         pdf_path: r.pdf_path,
         form_title: r.form_title,

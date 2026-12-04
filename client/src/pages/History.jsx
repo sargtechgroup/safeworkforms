@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import {
   FileCheck2,
@@ -16,7 +17,9 @@ import {
   CheckSquare,
   Square,
   Send,
-  X
+  X,
+  Copy,
+  RefreshCw
 } from 'lucide-react';
 import DocumentViewer from '../components/DocumentViewer';
 import ShareRemoteModal from '../components/ShareRemoteModal';
@@ -24,6 +27,7 @@ import EmailDocumentModal from '../components/EmailDocumentModal';
 import BatchSendModal from '../components/BatchSendModal';
 
 export default function History({ activeJob }) {
+  const navigate = useNavigate();
   const { token } = useAuth();
   const [submissions, setSubmissions] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -510,6 +514,11 @@ export default function History({ activeJob }) {
                                             {sub.signer_name ||
                                               `${sub.first_name} ${sub.last_name}`}
                                           </h3>
+                                          {sub.revision > 1 && (
+                                            <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                              Rev v{sub.revision}
+                                            </span>
+                                          )}
                                           {sub.total_signatures > 0 && (
                                             <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded whitespace-nowrap">
                                               {sub.total_signatures}{' '}
@@ -538,6 +547,47 @@ export default function History({ activeJob }) {
                                     </div>
 
                                     <div className="flex flex-wrap items-center gap-2 shrink-0 pl-8 sm:pl-0 sm:justify-end">
+                                      {sub.is_resource_signoff && sub.document_id && (
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            navigate(`/resources/${sub.document_id}`);
+                                          }}
+                                          className="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded transition flex items-center gap-1 cursor-pointer"
+                                          title="Open JSA / SWP to sign again"
+                                        >
+                                          <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                          <span>Sign Again</span>
+                                        </button>
+                                      )}
+
+                                      {!sub.is_resource_signoff && sub.form_id && (
+                                        <>
+                                          <button
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              navigate(`/forms/${sub.form_id}/sign?duplicateId=${sub.id}`);
+                                            }}
+                                            className="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded transition flex items-center gap-1 cursor-pointer"
+                                            title="Duplicate this previously signed form into a new form"
+                                          >
+                                            <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                            <span>Duplicate</span>
+                                          </button>
+                                          <button
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              navigate(`/forms/${sub.form_id}/sign?reviseId=${sub.id}`);
+                                            }}
+                                            className="px-2.5 py-1 text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-semibold border border-indigo-200 rounded transition flex items-center gap-1 cursor-pointer"
+                                            title="Create a new revision of this signed form"
+                                          >
+                                            <RefreshCw className="w-3.5 h-3.5 text-indigo-600" />
+                                            <span>Revise</span>
+                                          </button>
+                                        </>
+                                      )}
+
                                       {!sub.is_resource_signoff && (
                                         <button
                                           onClick={(e) => {

@@ -8,13 +8,16 @@ import {
   Search,
   Filter,
   CheckCircle2,
-  Pencil
+  Pencil,
+  Clock,
+  Trash2
 } from 'lucide-react';
 
 export default function FormsList({ activeDivision }) {
   const { token, isAdmin, canViewAudits } = useAuth();
   const canManageForms = isAdmin || canViewAudits;
   const [forms, setForms] = useState([]);
+  const [inProgress, setInProgress] = useState([]);
   const [divisions, setDivisions] = useState([]);
   const [selectedDivision, setSelectedDivision] = useState(activeDivision ? String(activeDivision.id) : 'all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -32,12 +35,14 @@ export default function FormsList({ activeDivision }) {
     async function loadForms() {
       try {
         const headers = { Authorization: `Bearer ${token}` };
-        const [fRes, dRes] = await Promise.all([
+        const [fRes, dRes, ipRes] = await Promise.all([
           fetch('/api/forms', { headers }),
-          fetch('/api/divisions', { headers })
+          fetch('/api/divisions', { headers }),
+          fetch('/api/forms/in-progress', { headers })
         ]);
         if (fRes.ok) setForms(await fRes.json());
         if (dRes.ok) setDivisions(await dRes.json());
+        if (ipRes.ok) setInProgress(await ipRes.json());
       } catch (err) {
         console.error('Error loading forms:', err);
       } finally {
@@ -116,6 +121,57 @@ export default function FormsList({ activeDivision }) {
           ))}
         </div>
       </div>
+
+      {/* In-Progress Forms (Drafts) */}
+      {inProgress.length > 0 && (
+        <div className="px-4 sm:px-6 py-3 bg-amber-50/60 border-b border-amber-200 space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 uppercase tracking-wide">
+            <Clock className="w-3.5 h-3.5 text-amber-600" />
+            <span>In-Progress Forms ({inProgress.length})</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {inProgress.map((d) => (
+              <div
+                key={d.id}
+                className="bg-white border border-amber-200 rounded-md p-2.5 flex items-center justify-between gap-2 shadow-2xs"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 truncate">{d.form_title}</p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {d.job_number ? `#${d.job_number} • ` : ''}
+                    Saved {new Date(d.submitted_at).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Link
+                    to={`/forms/${d.form_id}/sign?draftId=${d.id}`}
+                    className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded text-[11px] transition"
+                  >
+                    Resume
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!window.confirm('Discard this in-progress draft?')) return;
+                      const res = await fetch(`/api/forms/submissions/${d.id}/draft`, {
+                        method: 'DELETE',
+                        headers: { Authorization: `Bearer ${token}` }
+                      });
+                      if (res.ok) {
+                        setInProgress((prev) => prev.filter((item) => item.id !== d.id));
+                      }
+                    }}
+                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    title="Discard draft"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Forms Flat List */}
       <div className="flex-1 divide-y divide-slate-100">
