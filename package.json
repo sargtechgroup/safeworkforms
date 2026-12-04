@@ -1,0 +1,17 @@
+{
+  "name": "safetydocs-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Safety compliance, digital signature, and document management platform",
+  "scripts": {
+    "dev": "concurrently \"npm.cmd --prefix server start\" \"npm.cmd --prefix client run dev\"",
+    "server": "npm.cmd --prefix server start",
+    "server:dev": "npm.cmd --prefix server run dev",
+    "client": "npm.cmd --prefix client run dev",
+    "build": "npm.cmd --prefix client run build",
+    "install:all": "npm.cmd install && npm.cmd --prefix server install && npm.cmd --prefix client install"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

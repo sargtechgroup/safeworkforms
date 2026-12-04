@@ -1,0 +1,229 @@
+import React, { useState, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useAuth } from './context/useAuth';
+import TopHeader from './components/TopHeader';
+import Sidebar from './components/Sidebar';
+import Login from './pages/Login';
+import Dashboard from './pages/Dashboard';
+import Divisions from './pages/Divisions';
+import FormsList from './pages/FormsList';
+import FormFill from './pages/FormFill';
+import FormBuilder from './pages/FormBuilder';
+import JobsList from './pages/JobsList';
+import JobDetail from './pages/JobDetail';
+import Resources from './pages/Resources';
+import ResourceDetail from './pages/ResourceDetail';
+import Audits from './pages/Audits';
+import Metrics from './pages/Metrics';
+import History from './pages/History';
+import Settings from './pages/Settings';
+import RemoteSign from './pages/RemoteSign';
+import { Loader2 } from 'lucide-react';
+
+function ProtectedRoute({ children, adminOnly = false, safetyOrAdminOnly = false }) {
+  const { user, loading, isAdmin, canViewAudits } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white text-slate-500">
+        <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (adminOnly && !isAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (safetyOrAdminOnly && !canViewAudits) {
+    return <Navigate to="/" replace />;
+  }
+
+  return children;
+}
+
+export default function App() {
+  const { user, token } = useAuth();
+  const location = useLocation();
+  const isRemoteSignPage = location.pathname.startsWith('/sign-remote');
+
+  const [divisions, setDivisions] = useState([]);
+  const [activeDivision, setActiveDivision] = useState(null);
+
+  useEffect(() => {
+    if (token) {
+      fetch('/api/divisions', { headers: { Authorization: `Bearer ${token}` } })
+        .then((res) => (res.ok ? res.json() : []))
+        .then((data) => {
+          setDivisions(data);
+          if (user?.divisions && user.divisions.length > 0 && !activeDivision) {
+            const first = data.find(d => user.divisions.some(ud => ud.id === d.id));
+            if (first) setActiveDivision(first);
+          }
+        })
+        .catch(() => { });
+    }
+  }, [token, user]);
+
+  // Keep company UUID in the browser address bar whenever logged in
+  useEffect(() => {
+    if (user && !isRemoteSignPage) {
+      const companyUuid = user.companyUuid || 'e6365603-dd97-49d5-afbe-7df91db57573';
+      const searchParams = new URLSearchParams(window.location.search);
+      if (searchParams.get('company') !== companyUuid) {
+        searchParams.set('company', companyUuid);
+        const newUrl = `${window.location.pathname}?${searchParams.toString()}${window.location.hash}`;
+        window.history.replaceState(null, '', newUrl);
+      }
+    }
+  }, [user, location.pathname, location.search, isRemoteSignPage]);
+
+  return (
+    <div className="min-h-screen bg-white flex flex-col font-sans text-slate-900 select-none">
+      {user && !isRemoteSignPage && (
+        <TopHeader
+          activeDivision={activeDivision}
+          setActiveDivision={setActiveDivision}
+          divisions={divisions}
+          user={user}
+        />
+      )}
+
+      <div className="flex-1 flex overflow-hidden">
+        {user && !isRemoteSignPage && <Sidebar />}
+
+        <main className="flex-1 min-w-0 bg-white overflow-y-auto overflow-x-hidden pb-16 md:pb-0">
+          <div className="h-full">
+            <Routes>
+              {/* Public Remote Signing Route for Clients & External Workers */}
+              <Route path="/sign-remote/:token" element={<RemoteSign />} />
+
+              <Route path="/login" element={!user ? <Login /> : <Navigate to="/" replace />} />
+              <Route
+                path="/"
+                element={
+                  <ProtectedRoute>
+                    <Dashboard activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/forms"
+                element={
+                  <ProtectedRoute>
+                    <FormsList activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/forms/:id/sign"
+                element={
+                  <ProtectedRoute>
+                    <FormFill activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/resources"
+                element={
+                  <ProtectedRoute>
+                    <Resources activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/resources/:id"
+                element={
+                  <ProtectedRoute>
+                    <ResourceDetail activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/jobs"
+                element={
+                  <ProtectedRoute>
+                    <JobsList activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/jobs/:id"
+                element={
+                  <ProtectedRoute>
+                    <JobDetail activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/audits"
+                element={
+                  <ProtectedRoute safetyOrAdminOnly>
+                    <Audits activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/metrics"
+                element={
+                  <ProtectedRoute safetyOrAdminOnly>
+                    <Metrics activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/history"
+                element={
+                  <ProtectedRoute>
+                    <History activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Admin Only Routes */}
+              <Route
+                path="/divisions"
+                element={
+                  <ProtectedRoute>
+                    <Divisions />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/form-builder"
+                element={
+                  <ProtectedRoute safetyOrAdminOnly>
+                    <FormBuilder />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/form-builder/:id"
+                element={
+                  <ProtectedRoute safetyOrAdminOnly>
+                    <FormBuilder />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/settings"
+                element={
+                  <ProtectedRoute>
+                    <Settings />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,133 @@
+import React, { useState } from 'react';
+import { useAuth } from '../context/useAuth';
+import { ShieldAlert, Lock, Mail, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
+
+export default function Login() {
+  const { login } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      await login(email, password);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickLogin = async (userEmail, userPass) => {
+    setEmail(userEmail);
+    setPassword(userPass);
+    setError('');
+    setSubmitting(true);
+    try {
+      await login(userEmail, userPass);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col justify-center py-12 sm:px-6 lg:px-8 bg-slate-50">
+      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center px-4">
+        <div className="inline-flex p-2.5 bg-amber-500 rounded-xl text-slate-950 shadow-sm mb-3">
+          <ShieldCheck className="w-8 h-8" />
+        </div>
+        <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+          Safety<span className="text-amber-600">Docs</span> Portal
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Field Safety Compliance, Division Scoping & Digital Signatures
+        </p>
+      </div>
+
+      <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md px-4">
+        <div className="bg-white border border-slate-200 py-8 px-6 sm:px-10 shadow-sm rounded-xl space-y-6">
+          {error && (
+            <div className="flex items-center space-x-2 p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 text-sm">
+              <ShieldAlert className="w-5 h-5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                Email Address
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 absolute left-3.5 top-3 text-slate-400 pointer-events-none" />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@company.com"
+                  required
+                  className="w-full pl-10 pr-3.5 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 absolute left-3.5 top-3 text-slate-400 pointer-events-none" />
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                  className="w-full pl-10 pr-3.5 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-sm"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg shadow-xs transition active:scale-[0.99] disabled:opacity-50 text-sm cursor-pointer"
+            >
+              <span>{submitting ? 'Authenticating...' : 'Sign In'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+
+          {/* Quick Demo Logins */}
+          <div className="pt-4 border-t border-slate-200 space-y-2.5">
+            <p className="text-xs text-slate-500 text-center font-medium">Quick 1-Click Sign-In</p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleQuickLogin('admin@safetydocs.com', 'admin123')}
+                className="flex items-center justify-center space-x-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 text-amber-800 border border-slate-200 rounded-lg text-xs font-semibold transition"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-600" />
+                <span>Admin Login</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickLogin('tech@safetydocs.com', 'tech123')}
+                className="flex items-center justify-center space-x-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 text-emerald-800 border border-slate-200 rounded-lg text-xs font-semibold transition"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Tech Login</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
