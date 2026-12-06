@@ -31,7 +31,12 @@ import { useAuth } from '../context/useAuth';
 
 export default function Sidebar() {
   const location = useLocation();
-  const { canViewAudits } = useAuth();
+  const { canViewAudits, enabledModules } = useAuth();
+
+  const isModuleEnabled = (path) => {
+    if (!Array.isArray(enabledModules)) return true;
+    return enabledModules.includes(path);
+  };
 
   const menuGroups = useMemo(() => {
     const groups = [
@@ -72,6 +77,7 @@ export default function Sidebar() {
         icon: Users,
         children: [
           { to: '/profile', label: 'My Profile & QR', icon: QrCode },
+          { to: '/worker-compliance', label: 'Worker Compliance', icon: ShieldCheck },
           { to: '/training', label: 'Training & Videos', icon: GraduationCap },
           { to: '/divisions', label: 'Workers & Groups', icon: Users },
           { to: '/certifications', label: 'Certifications', icon: Award }
@@ -108,8 +114,15 @@ export default function Sidebar() {
       to: '/settings'
     });
 
-    return groups;
-  }, [canViewAudits]);
+    // Filter configurable category children by company-enabled modules (hide empty groups)
+    return groups
+      .map((g) => {
+        if (!g.children) return g;
+        const visibleChildren = g.children.filter((c) => isModuleEnabled(c.to));
+        return { ...g, children: visibleChildren };
+      })
+      .filter((g) => !g.children || g.children.length > 0);
+  }, [canViewAudits, enabledModules]);
 
   const isRouteActive = (path) =>
     location.pathname === path || (path !== '/' && location.pathname.startsWith(path));

@@ -270,20 +270,16 @@ router.post('/meetings', authenticateToken, async (req, res) => {
       ]
     );
 
-    await logActivity({
-      companyId,
-      userId: req.user.id,
-      userName: req.user.name,
+    await logActivity(req, {
       action: 'JHSC_MEETING_LOGGED',
-      resourceType: 'jhsc_meeting',
-      resourceId: insertRes.insertId,
+      entityType: 'jhsc_meeting',
+      entityId: insertRes.insertId,
       details: {
         title: String(title).trim(),
         meetingDate,
         actionItemsCount: cleanActionItems.length,
         createdCapaIds
-      },
-      req
+      }
     });
 
     res.status(201).json({
@@ -330,15 +326,11 @@ router.patch('/meetings/:id/sign', authenticateToken, async (req, res) => {
       [wSign, mSign, id, companyId]
     );
 
-    await logActivity({
-      companyId,
-      userId: req.user.id,
-      userName: req.user.name,
+    await logActivity(req, {
       action: 'JHSC_MEETING_SIGNED',
-      resourceType: 'jhsc_meeting',
-      resourceId: Number(id),
-      details: { workerSignedBy: wSign, managementSignedBy: mSign },
-      req
+      entityType: 'jhsc_meeting',
+      entityId: Number(id),
+      details: { workerSignedBy: wSign, managementSignedBy: mSign }
     });
 
     res.json({ success: true, workerSignedBy: wSign, managementSignedBy: mSign });
@@ -515,13 +507,10 @@ router.post('/drills', authenticateToken, async (req, res) => {
       ]
     );
 
-    await logActivity({
-      companyId,
-      userId: req.user.id,
-      userName: req.user.name,
+    await logActivity(req, {
       action: 'ERP_DRILL_LOGGED',
-      resourceType: 'erp_drill',
-      resourceId: insertRes.insertId,
+      entityType: 'erp_drill',
+      entityId: insertRes.insertId,
       details: {
         scenarioType: String(scenarioType).trim(),
         drillDate,
@@ -529,8 +518,7 @@ router.post('/drills', authenticateToken, async (req, res) => {
         musterTimeSeconds: Number(musterTimeSeconds) || 0,
         allAccounted: Boolean(allAccounted),
         linkedCapaId
-      },
-      req
+      }
     });
 
     res.status(201).json({

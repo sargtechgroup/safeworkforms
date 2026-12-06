@@ -21,12 +21,53 @@ import {
   CheckCircle2,
   Activity,
   Pencil,
-  Trash2
+  Trash2,
+  LayoutGrid
 } from 'lucide-react';
+import { CONFIGURABLE_MODULE_GROUPS, ALL_MODULE_KEYS, MODULE_PRESETS } from '../data/menuModules';
 
 export default function Settings() {
-  const { token, isAdmin, user } = useAuth();
-  const [activeTab, setActiveTab] = useState('company'); // 'company' | 'users' | 'divisions'
+  const { token, isAdmin, user, enabledModules, saveEnabledModules } = useAuth();
+  const [activeTab, setActiveTab] = useState('company'); // 'company' | 'modules' | 'users' | 'divisions' | 'integrations'
+
+  // Module visibility state (draft copy edited by admin)
+  const [selectedModules, setSelectedModules] = useState(() =>
+    Array.isArray(enabledModules) ? enabledModules : ALL_MODULE_KEYS
+  );
+  const [modulesSaving, setModulesSaving] = useState(false);
+  const [modulesMsg, setModulesMsg] = useState('');
+
+  useEffect(() => {
+    setSelectedModules(Array.isArray(enabledModules) ? enabledModules : ALL_MODULE_KEYS);
+  }, [enabledModules]);
+
+  const toggleModuleKey = (key) => {
+    setSelectedModules((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const toggleGroupModules = (groupKeys, enable) => {
+    setSelectedModules((prev) => {
+      if (enable) return [...new Set([...prev, ...groupKeys])];
+      return prev.filter((k) => !groupKeys.includes(k));
+    });
+  };
+
+  const handleSaveModules = async () => {
+    setModulesSaving(true);
+    setModulesMsg('');
+    try {
+      const payload = selectedModules.length === ALL_MODULE_KEYS.length ? null : selectedModules;
+      await saveEnabledModules(payload);
+      setModulesMsg('Menu modules saved. Sidebar updated for all users.');
+      setTimeout(() => setModulesMsg(''), 4000);
+    } catch (err) {
+      setModulesMsg('Error: ' + err.message);
+    } finally {
+      setModulesSaving(false);
+    }
+  };
 
   // Company State
   const [company, setCompany] = useState({
@@ -354,6 +395,19 @@ export default function Settings() {
           <Building2 className="w-4 h-4" />
           <span>Company Profile</span>
         </button>
+
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab('modules')}
+            className={`py-3 border-b-2 transition cursor-pointer flex items-center gap-1.5 ${activeTab === 'modules'
+                ? 'border-orange-500 text-slate-900 font-bold'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <span>Modules &amp; Menu ({selectedModules.length}/{ALL_MODULE_KEYS.length})</span>
+          </button>
+        )}
 
         <button
           onClick={() => setActiveTab('users')}
@@ -1009,6 +1063,115 @@ export default function Settings() {
                   ))
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab: Modules & Menu Configuration (Admin Only) */}
+        {activeTab === 'modules' && isAdmin && (
+          <div className="max-w-4xl space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Menu &amp; Module Visibility
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Choose which modules appear in the left navigation menu for your company. Home, Help &amp; Docs, and Settings remain always visible.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveModules}
+                disabled={modulesSaving}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg cursor-pointer shrink-0"
+              >
+                {modulesSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>{modulesSaving ? 'Saving...' : 'Save Menu Configuration'}</span>
+              </button>
+            </div>
+
+            {modulesMsg && (
+              <div
+                className={`px-3.5 py-2.5 rounded-lg text-xs font-medium border ${
+                  modulesMsg.startsWith('Error')
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                {modulesMsg}
+              </div>
+            )}
+
+            {/* Quick Presets */}
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-700">Quick Presets:</span>
+              <div className="flex flex-wrap gap-2">
+                {MODULE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setSelectedModules(preset.keys)}
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:border-orange-500 hover:text-slate-900 cursor-pointer transition"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Grouped Module Toggles */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {CONFIGURABLE_MODULE_GROUPS.map((group) => {
+                const groupKeys = group.modules.map((m) => m.key);
+                const activeCount = groupKeys.filter((k) => selectedModules.includes(k)).length;
+                const allSelected = activeCount === groupKeys.length;
+
+                return (
+                  <div
+                    key={group.id}
+                    className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+                  >
+                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                          {group.label} ({activeCount}/{groupKeys.length})
+                        </h3>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{group.description}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleGroupModules(groupKeys, !allSelected)}
+                        className="text-[11px] font-semibold text-orange-600 hover:underline shrink-0 cursor-pointer"
+                      >
+                        {allSelected ? 'Hide All' : 'Show All'}
+                      </button>
+                    </div>
+
+                    <div className="divide-y divide-slate-100">
+                      {group.modules.map((mod) => {
+                        const checked = selectedModules.includes(mod.key);
+                        return (
+                          <label
+                            key={mod.key}
+                            className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-900">{mod.label}</div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">{mod.description}</div>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleModuleKey(mod.key)}
+                              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-orange-500 focus:ring-orange-500 cursor-pointer shrink-0"
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

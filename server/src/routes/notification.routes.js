@@ -7,6 +7,7 @@ import { ensureEquipmentTables } from './equipment.routes.js';
 import { ensurePermitsTable } from './permit.routes.js';
 import { ensureVendorTables } from './vendor.routes.js';
 import { ensureTrainingTables } from './training.routes.js';
+import { ensureWorkerComplianceTables } from './workerCompliance.routes.js';
 
 const router = express.Router();
 
@@ -19,7 +20,8 @@ router.get('/', authenticateToken, async (req, res) => {
       ensureEquipmentTables(),
       ensurePermitsTable(),
       ensureVendorTables(),
-      ensureTrainingTables()
+      ensureTrainingTables(),
+      ensureWorkerComplianceTables()
     ]);
 
     const companyId = req.user.companyId || 1;
@@ -141,6 +143,25 @@ router.get('/', authenticateToken, async (req, res) => {
         title: `${overdueTrainings[0].cnt} Overdue Required Training Course(s)`,
         subtitle: 'Complete required LMS training to stay compliant',
         link: '/training'
+      });
+    }
+
+    // 7. Unacknowledged Employee Compliance Reports sent by Safety/Admin
+    const [unackReports] = await pool.query(
+      `SELECT id, compliance_score, required_count, compliant_count
+       FROM worker_compliance_reports
+       WHERE company_id = ? AND user_id = ? AND acknowledged_at IS NULL
+       ORDER BY created_at DESC LIMIT 1`,
+      [companyId, req.user.id]
+    );
+    if (unackReports.length > 0) {
+      const r = unackReports[0];
+      alerts.push({
+        id: `compliance-report-${r.id}`,
+        severity: Number(r.compliance_score) < 100 ? 'high' : 'medium',
+        title: `New Safety Compliance Report (${r.compliance_score}%)`,
+        subtitle: `${r.compliant_count}/${r.required_count} required trainings compliant — review & acknowledge`,
+        link: '/worker-compliance'
       });
     }
 

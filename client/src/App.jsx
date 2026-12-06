@@ -34,6 +34,7 @@ import VendorPortal from './pages/VendorPortal';
 import Training from './pages/Training';
 import HelpDocs from './pages/HelpDocs';
 import JhscDrills from './pages/JhscDrills';
+import WorkerCompliance from './pages/WorkerCompliance';
 import OfflineSyncBanner from './components/OfflineSyncBanner';
 import ProfileSetupModal from './components/ProfileSetupModal';
 import IdleSessionGuard from './components/IdleSessionGuard';
@@ -324,6 +325,14 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <JhscDrills activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/worker-compliance"
+                element={
+                  <ProtectedRoute>
+                    <WorkerCompliance activeDivision={activeDivision} />
                   </ProtectedRoute>
                 }
               />
