@@ -32,9 +32,11 @@ import SdsBinder from './pages/SdsBinder';
 import Vendors from './pages/Vendors';
 import VendorPortal from './pages/VendorPortal';
 import Training from './pages/Training';
+import HelpDocs from './pages/HelpDocs';
 import OfflineSyncBanner from './components/OfflineSyncBanner';
 import ProfileSetupModal from './components/ProfileSetupModal';
 import IdleSessionGuard from './components/IdleSessionGuard';
+import SafetyAndrew from './components/SafetyAndrew';
 import { Loader2 } from 'lucide-react';
 
 function ProtectedRoute({ children, adminOnly = false, safetyOrAdminOnly = false }) {
@@ -117,6 +119,7 @@ export default function App() {
       {user && !isRemoteSignPage && <OfflineSyncBanner />}
       {user && !isRemoteSignPage && <ProfileSetupModal />}
       {user && !isRemoteSignPage && <IdleSessionGuard />}
+      {user && !isRemoteSignPage && <SafetyAndrew />}
 
       <div className="flex-1 flex overflow-hidden">
         {user && !isRemoteSignPage && <Sidebar />}
@@ -304,6 +307,14 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <Training activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/help"
+                element={
+                  <ProtectedRoute>
+                    <HelpDocs />
                   </ProtectedRoute>
                 }
               />

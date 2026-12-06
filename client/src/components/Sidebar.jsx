@@ -24,7 +24,8 @@ import {
   Siren,
   FlaskConical,
   Building2,
-  GraduationCap
+  GraduationCap,
+  BookOpen
 } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 
@@ -91,6 +92,13 @@ export default function Sidebar() {
         ]
       });
     }
+
+    groups.push({
+      id: 'help',
+      label: 'Help & Docs',
+      icon: BookOpen,
+      to: '/help'
+    });
 
     groups.push({
       id: 'settings',
