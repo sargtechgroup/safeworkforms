@@ -33,6 +33,7 @@ import Vendors from './pages/Vendors';
 import VendorPortal from './pages/VendorPortal';
 import Training from './pages/Training';
 import HelpDocs from './pages/HelpDocs';
+import JhscDrills from './pages/JhscDrills';
 import OfflineSyncBanner from './components/OfflineSyncBanner';
 import ProfileSetupModal from './components/ProfileSetupModal';
 import IdleSessionGuard from './components/IdleSessionGuard';
@@ -315,6 +316,14 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <HelpDocs />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/jhsc"
+                element={
+                  <ProtectedRoute>
+                    <JhscDrills activeDivision={activeDivision} />
                   </ProtectedRoute>
                 }
               />

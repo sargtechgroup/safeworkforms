@@ -25,6 +25,7 @@ import sdsRoutes from './routes/sds.routes.js';
 import vendorRoutes from './routes/vendor.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
 import trainingRoutes from './routes/training.routes.js';
+import jhscRoutes from './routes/jhsc.routes.js';
 import { securityHeaders, authRateLimiter, apiRateLimiter } from './middleware/security.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -78,6 +79,7 @@ app.use('/api/sds', sdsRoutes);
 app.use('/api/vendors', vendorRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/training', trainingRoutes);
+app.use('/api/jhsc', jhscRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

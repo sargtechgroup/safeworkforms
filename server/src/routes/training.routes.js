@@ -177,10 +177,36 @@ export async function seedCoreSafetyLibrary(companyId = 1) {
   let addedCount = 0;
   for (const c of CORE_SAFETY_COURSES) {
     const [existing] = await pool.query(
-      'SELECT id FROM training_courses WHERE company_id = ? AND title = ? LIMIT 1',
+      'SELECT id, modules_json, final_quiz_json FROM training_courses WHERE company_id = ? AND title = ? LIMIT 1',
       [companyId, c.title]
     );
-    if (existing.length > 0) continue;
+    if (existing.length > 0) {
+      // Auto-upgrade legacy thin core courses in place when the library has richer multi-module content
+      const curMods = safeParseJson(existing[0].modules_json, []);
+      const curFinal = safeParseJson(existing[0].final_quiz_json, []);
+      if (
+        curMods.length < (c.modules || []).length ||
+        curFinal.length < (c.finalQuiz || []).length
+      ) {
+        await pool.query(
+          `UPDATE training_courses
+           SET description = ?,
+               modules_json = ?,
+               final_quiz_json = ?,
+               practical_checklist_json = COALESCE(?, practical_checklist_json)
+           WHERE id = ?`,
+          [
+            c.description,
+            JSON.stringify(c.modules || []),
+            JSON.stringify(c.finalQuiz || []),
+            c.practicalChecklist ? JSON.stringify(c.practicalChecklist) : null,
+            existing[0].id
+          ]
+        );
+        addedCount += 1;
+      }
+      continue;
+    }
 
     await pool.query(
       `INSERT INTO training_courses

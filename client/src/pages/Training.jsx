@@ -843,8 +843,70 @@ export default function Training({ activeDivision }) {
                 )}
 
                 {currentMod.content && (
-                  <div className="p-5 text-xs text-slate-700 whitespace-pre-line leading-relaxed border-t border-slate-100">
-                    {currentMod.content}
+                  <div className="p-6 border-t border-slate-100 space-y-3 text-sm text-slate-700 leading-relaxed">
+                    {String(currentMod.content)
+                      .split(/\n{2,}/)
+                      .map((block, bIdx) => {
+                        const trimmed = block.trim();
+                        if (!trimmed) return null;
+
+                        // Highlighted regulatory / critical safety callout
+                        const calloutMatch = trimmed.match(/^(CRITICAL|REGULATORY|FIELD RULE|FIELD PROCEDURE):\s*(.*)$/s);
+                        if (calloutMatch) {
+                          const [, label, body] = calloutMatch;
+                          const isCritical = label === 'CRITICAL';
+                          return (
+                            <div
+                              key={bIdx}
+                              className={`p-3.5 rounded-lg border-l-4 text-xs sm:text-sm ${
+                                isCritical
+                                  ? 'bg-red-50 border-red-600 text-red-950'
+                                  : 'bg-amber-50 border-amber-500 text-amber-950'
+                              }`}
+                            >
+                              <span className="font-bold uppercase tracking-wide mr-1.5">{label}:</span>
+                              <span>{body}</span>
+                            </div>
+                          );
+                        }
+
+                        const lines = trimmed.split('\n');
+                        const hasHeading = lines[0].startsWith('## ');
+                        const headingText = hasHeading ? lines[0].replace(/^##\s+/, '') : null;
+                        const restLines = hasHeading ? lines.slice(1) : lines;
+
+                        return (
+                          <div key={bIdx} className="space-y-1.5">
+                            {headingText && (
+                              <h3 className="text-sm font-bold text-slate-900 pt-1 border-b border-slate-100 pb-1">
+                                {headingText}
+                              </h3>
+                            )}
+                            {restLines.map((line, lIdx) => {
+                              const l = line.trim();
+                              if (!l) return null;
+                              if (l.startsWith('• ') || l.startsWith('- ')) {
+                                return (
+                                  <div key={lIdx} className="flex items-start gap-2 pl-2">
+                                    <span className="text-amber-600 font-bold mt-0.5">•</span>
+                                    <span>{l.replace(/^[•-]\s+/, '')}</span>
+                                  </div>
+                                );
+                              }
+                              const numMatch = l.match(/^(\d+\.)\s+(.*)$/);
+                              if (numMatch) {
+                                return (
+                                  <div key={lIdx} className="flex items-start gap-2 pl-2">
+                                    <span className="text-slate-900 font-bold shrink-0">{numMatch[1]}</span>
+                                    <span>{numMatch[2]}</span>
+                                  </div>
+                                );
+                              }
+                              return <p key={lIdx}>{l}</p>;
+                            })}
+                          </div>
+                        );
+                      })}
                   </div>
                 )}
 

@@ -398,6 +398,22 @@ export const DOC_CATEGORIES = [
           'Open Compliance -> Enterprise & BI -> "SOC 2 Controls & Chain" and select "Verify SHA-256 Chain" to cryptographically validate that no audit records have been altered or deleted.',
           'Select "Export Evidence" to download a structured SOC 2 technical controls report for external auditors.'
         ]
+      },
+      {
+        id: 'sec-5-5',
+        number: '5.5',
+        title: 'JHSC Meeting Minutes and Emergency Drill Logs (COR Mandatory)',
+        roles: ['Corporate Admin', 'Safety Officer', 'Division Manager', 'Worker Representative'],
+        route: '/jhsc',
+        keywords: ['jhsc', 'committee', 'minutes', 'co-chair', 'erp', 'emergency drill', 'evacuation', 'muster', 'debrief', 'cor', 'ohs'],
+        overview:
+          'Maintain structured monthly Joint Health and Safety Committee (JHSC) meeting minutes with co-chair sign-offs and annual Emergency Response Plan (ERP) / evacuation drill logs required under provincial OHS legislation and COR audits.',
+        steps: [
+          'Navigate to Compliance -> JHSC & ERP Drills and select "Record JHSC Minutes" to document meeting date, worker and management co-chairs, attendance roster, old business, inspection/incident reviews, and new business.',
+          'Add carried-forward Action Items and keep "Automatically create linked CAPA items" enabled so every committee action item is tracked to closure in CAPA / Actions.',
+          'Select "Co-Chair Sign-Off" once both worker and management co-chairs approve the minutes, and use "Print" to produce a formal COR audit record.',
+          'Switch to the "Emergency Drill Logs" tab and select "Log Emergency Drill" to record drill scenario (Fire, H2S, Medical, Spill, Confined Space Rescue, Severe Weather), personnel count, muster headcount time against target, accountability status, identified gaps (with automatic CAPA creation), and post-drill debrief notes.'
+        ]
       }
     ]
   }

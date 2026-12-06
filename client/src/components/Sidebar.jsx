@@ -85,6 +85,7 @@ export default function Sidebar() {
         label: 'Compliance',
         icon: ShieldCheck,
         children: [
+          { to: '/jhsc', label: 'JHSC & ERP Drills', icon: ClipboardList },
           { to: '/vendors', label: 'Vendors & Subs', icon: Building2 },
           { to: '/audits', label: 'Audits', icon: Flag },
           { to: '/metrics', label: 'Metrics', icon: BarChart3 },
