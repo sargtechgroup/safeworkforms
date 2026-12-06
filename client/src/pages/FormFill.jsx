@@ -31,7 +31,9 @@ import DocumentViewer from '../components/DocumentViewer';
 import ShareRemoteModal from '../components/ShareRemoteModal';
 import EmailDocumentModal from '../components/EmailDocumentModal';
 import EnergyWheelField from '../components/EnergyWheelField';
+import EditableImageField from '../components/EditableImageField';
 import DocumentReviewField from '../components/DocumentReviewField';
+import { enqueueOfflineRequest } from '../utils/offlineStore';
 
 export default function FormFill({ activeDivision }) {
   const { id } = useParams();
@@ -329,7 +331,7 @@ export default function FormFill({ activeDivision }) {
               subcategory: f.subcategory || '',
               type: f.type || 'text',
               label: f.label,
-              value: responses[rKey]
+              value: f.type === 'image_annotate' ? (responses[rKey] || f.imageUrl || '') : responses[rKey]
             });
           });
         }
@@ -361,6 +363,28 @@ export default function FormFill({ activeDivision }) {
         alert(data.error || 'Failed to submit form');
       }
     } catch (err) {
+      if (!navigator.onLine || err.name === 'TypeError') {
+        try {
+          await enqueueOfflineRequest({
+            url: `/api/forms/${id}/submit`,
+            method: 'POST',
+            label: form?.title || 'Safety Form',
+            body: {
+              jobId: selectedJob ? selectedJob.id : null,
+              divisionId: selectedDivision ? selectedDivision.id : (form?.division_id || null),
+              submittedAt: formDateTime ? new Date(formDateTime).toISOString() : undefined,
+              responses,
+              signatures: allSignatures,
+              draftId: activeDraftId || null,
+              parentSubmissionId: reviseIdParam ? Number(reviseIdParam) : null
+            }
+          });
+          setDraftSavedMsg('Offline: Form saved locally and queued to auto-sync once signal returns.');
+          return;
+        } catch {
+          // fall through
+        }
+      }
       alert('Submission error: ' + err.message);
     } finally {
       setSubmitting(false);
@@ -707,15 +731,16 @@ export default function FormFill({ activeDivision }) {
                         const isInfo = field.type === 'info';
                         const isCoordinates = field.type === 'coordinates' || (field.label || '').toLowerCase().includes('coordinates');
                         const isClient = field.type === 'client' || (field.label || '').toLowerCase() === 'client';
-                        const isEnergyWheel = field.type === 'energy_wheel' || field.type === 'image_annotate';
+                        const isEnergyWheel = field.type === 'energy_wheel';
+                        const isEditableImage = field.type === 'image_annotate';
                         const isDocReview = field.type === 'jha_review' || field.type === 'swp_review';
                         const isMultiSelect = field.type === 'multiselect';
                         const isYesNo = field.type === 'yesno';
                         const is3Way = field.type === '3way' || field.type === 'checkbox';
-                        const isSelect = !isMultiSelect && !isClient && !isEnergyWheel && !isDocReview && !isYesNo && (field.type === 'select' || (field.options && field.options.length > 0));
-                        const isWorker = field.type === 'worker' || (!is3Way && !isYesNo && !isInfo && !isClient && !isDocReview && (field.label.toLowerCase().includes('foreman') || field.label.toLowerCase().includes('tester') || field.label.toLowerCase().includes('worker')));
-                        const isDate = field.type === 'date' || (field.type !== 'text' && field.type !== 'textarea' && !is3Way && !isYesNo && !isInfo && field.label.toLowerCase() === 'date');
-                        const isTime = field.type === 'time' || (field.type !== 'text' && field.type !== 'textarea' && !is3Way && !isYesNo && !isInfo && field.label.toLowerCase() === 'time');
+                        const isSelect = !isMultiSelect && !isClient && !isEnergyWheel && !isEditableImage && !isDocReview && !isYesNo && (field.type === 'select' || (field.options && field.options.length > 0));
+                        const isWorker = field.type === 'worker' || (!is3Way && !isYesNo && !isInfo && !isClient && !isEditableImage && !isDocReview && (field.label.toLowerCase().includes('foreman') || field.label.toLowerCase().includes('tester') || field.label.toLowerCase().includes('worker')));
+                        const isDate = field.type === 'date' || (field.type !== 'text' && field.type !== 'textarea' && !is3Way && !isYesNo && !isInfo && !isEditableImage && field.label.toLowerCase() === 'date');
+                        const isTime = field.type === 'time' || (field.type !== 'text' && field.type !== 'textarea' && !is3Way && !isYesNo && !isInfo && !isEditableImage && field.label.toLowerCase() === 'time');
 
                         if (isInfo) {
                           return (
@@ -817,6 +842,13 @@ export default function FormFill({ activeDivision }) {
                                   value={responses[rKey] || ''}
                                   onChange={(val) => handleFieldChange(rKey, val)}
                                   customImageUrl={field.imageUrl || null}
+                                />
+                              ) : isEditableImage ? (
+                                <EditableImageField
+                                  baseImageUrl={field.imageUrl || null}
+                                  value={responses[rKey] || ''}
+                                  onChange={(val) => handleFieldChange(rKey, val)}
+                                  label={field.label}
                                 />
                               ) : isDocReview ? (
                                 <DocumentReviewField

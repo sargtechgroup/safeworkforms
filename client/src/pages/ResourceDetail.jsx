@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import DocumentViewer from '../components/DocumentViewer';
 import SignatureModal from '../components/SignatureModal';
+import FillablePdfModal from '../components/FillablePdfModal';
+import DivisionMultiSelect from '../components/DivisionMultiSelect';
 
 export default function ResourceDetail({ activeDivision }) {
   const { id } = useParams();
@@ -39,6 +41,9 @@ export default function ResourceDetail({ activeDivision }) {
 
   const [loading, setLoading] = useState(true);
   const [viewingPdf, setViewingPdf] = useState(false);
+  const [fillPdfOpen, setFillPdfOpen] = useState(false);
+  const [pdfAnnotations, setPdfAnnotations] = useState([]);
+  const [pdfFieldValues, setPdfFieldValues] = useState({});
   const [viewingArchiveDoc, setViewingArchiveDoc] = useState(null);
   const [signingOpen, setSigningOpen] = useState(false);
 
@@ -46,7 +51,7 @@ export default function ResourceDetail({ activeDivision }) {
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editFolderId, setEditFolderId] = useState('');
-  const [editDivisionId, setEditDivisionId] = useState('');
+  const [editDivisionIds, setEditDivisionIds] = useState([]);
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Replace & archive modal state
@@ -78,7 +83,7 @@ export default function ResourceDetail({ activeDivision }) {
         setDoc(docData);
         setEditTitle(docData.title || '');
         setEditFolderId(docData.folder_id ? String(docData.folder_id) : '');
-        setEditDivisionId(docData.division_id ? String(docData.division_id) : '');
+        setEditDivisionIds(Array.isArray(docData.division_ids) ? docData.division_ids : []);
         setReplaceTitle(docData.title || '');
         if (docData.job_id) setSelectedJobId(String(docData.job_id));
       }
@@ -134,7 +139,9 @@ export default function ResourceDetail({ activeDivision }) {
           jobId: selectedJobId ? Number(selectedJobId) : null,
           divisionName: selectedDivision?.name || doc?.division_name || null,
           notes: notes.trim() || null,
-          photos: photos.map((p) => p.dataUrl)
+          photos: photos.map((p) => p.dataUrl),
+          pdfAnnotations: pdfAnnotations.filter((a) => String(a.text || '').trim().length > 0),
+          pdfFieldValues
         })
       });
 
@@ -145,6 +152,8 @@ export default function ResourceDetail({ activeDivision }) {
         setSignedPdfPath(data.pdf_path || null);
         setNotes('');
         setPhotos([]);
+        setPdfAnnotations([]);
+        setPdfFieldValues({});
         setShowNotes(false);
         if (data.pdf_path) {
           setViewingArchiveDoc({
@@ -180,7 +189,7 @@ export default function ResourceDetail({ activeDivision }) {
         body: JSON.stringify({
           title: editTitle.trim(),
           folderId: editFolderId ? Number(editFolderId) : null,
-          divisionId: editDivisionId ? Number(editDivisionId) : null
+          divisionIds: editDivisionIds
         })
       });
       if (res.ok) {
@@ -382,22 +391,13 @@ export default function ResourceDetail({ activeDivision }) {
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                    Division
-                  </label>
-                  <select
-                    value={editDivisionId}
-                    onChange={(e) => setEditDivisionId(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs text-slate-900 bg-white"
-                  >
-                    <option value="">All Divisions</option>
-                    {divisions.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
+                <div className="sm:col-span-2">
+                  <DivisionMultiSelect
+                    divisions={divisions}
+                    value={editDivisionIds}
+                    onChange={setEditDivisionIds}
+                    label="Assigned Divisions"
+                  />
                 </div>
                 <div className="flex items-end justify-end gap-2">
                   <button
@@ -532,8 +532,8 @@ export default function ResourceDetail({ activeDivision }) {
           <div className="bg-white border border-slate-200 rounded-lg shadow-2xs p-5 space-y-3">
             <h2 className="text-sm font-bold text-slate-900">View Resource</h2>
 
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <div className="p-1.5 bg-sky-50 text-sky-600 rounded">
                   <FileText className="w-5 h-5" />
                 </div>
@@ -544,6 +544,24 @@ export default function ResourceDetail({ activeDivision }) {
                 >
                   VIEW PDF
                 </button>
+                {(doc.file_path || '').toLowerCase().endsWith('.pdf') && (
+                  <button
+                    type="button"
+                    onClick={() => setFillPdfOpen(true)}
+                    className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded text-xs tracking-wide uppercase transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>
+                      FILL OUT PDF
+                      {(() => {
+                        const count =
+                          pdfAnnotations.filter((a) => String(a.text || '').trim().length > 0).length +
+                          Object.values(pdfFieldValues).filter((v) => v !== '' && v !== false && v !== null && v !== undefined).length;
+                        return count > 0 ? ` (${count})` : '';
+                      })()}
+                    </span>
+                  </button>
+                )}
               </div>
 
               <div className="inline-flex items-center bg-slate-100 rounded-full px-2 py-1 gap-2">
@@ -766,6 +784,18 @@ export default function ResourceDetail({ activeDivision }) {
           setViewingArchiveDoc(null);
         }}
         document={viewingArchiveDoc || doc}
+      />
+
+      {/* Interactive Fillable PDF Editor */}
+      <FillablePdfModal
+        isOpen={fillPdfOpen}
+        onClose={() => setFillPdfOpen(false)}
+        doc={doc}
+        token={token}
+        annotations={pdfAnnotations}
+        setAnnotations={setPdfAnnotations}
+        fieldValues={pdfFieldValues}
+        setFieldValues={setPdfFieldValues}
       />
 
       {/* Signature Modal */}

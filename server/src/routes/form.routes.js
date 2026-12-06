@@ -6,8 +6,12 @@ import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { generateSignedSafetyPdf } from '../utils/pdfGenerator.js';
 import { sendSafetyDocumentEmail, sendBatchSafetyDocumentsEmail } from '../utils/mailer.js';
 import { convertPdfToForm, convertWordToForm } from '../utils/formConverter.js';
+import { autoCreateCapasFromSubmission } from './capa.routes.js';
+import { logActivity } from '../utils/activityLogger.js';
 
 const router = express.Router();
+
+const isSafetyOrAdminUser = (req) => req.user?.role === 'admin' || req.user?.role === 'safety';
 
 const requireSafetyOrAdmin = (req, res, next) => {
   if (req.user?.role !== 'admin' && req.user?.role !== 'safety') {
@@ -44,6 +48,10 @@ router.get('/', authenticateToken, async (req, res) => {
       WHERE cf.is_active = 1 AND cf.company_id = ?
     `;
     const params = [companyId];
+
+    if (!isSafetyOrAdminUser(req)) {
+      query += ` AND cf.safety_only = 0`;
+    }
 
     if (req.user.role === 'technician') {
       const userDivisions = req.user.divisions || [];
@@ -111,6 +119,9 @@ router.get('/in-progress', authenticateToken, async (req, res) => {
       WHERE fs.company_id = ? AND fs.status = 'in_progress'
     `;
     const params = [companyId];
+    if (!isSafetyOrAdminUser(req)) {
+      query += ' AND cf.safety_only = 0';
+    }
     if (req.user.role === 'technician') {
       query += ' AND fs.technician_id = ?';
       params.push(req.user.id);
@@ -130,7 +141,7 @@ router.get('/submissions/:subId', authenticateToken, async (req, res, next) => {
   try {
     const companyId = req.user.companyId || 1;
     const [rows] = await pool.query(
-      `SELECT fs.*, cf.title as form_title, j.job_number, j.title as job_title, d.name as division_name
+      `SELECT fs.*, cf.title as form_title, cf.safety_only, j.job_number, j.title as job_title, d.name as division_name
        FROM form_submissions fs
        JOIN custom_forms cf ON fs.form_id = cf.id
        LEFT JOIN jobs j ON fs.job_id = j.id
@@ -140,6 +151,9 @@ router.get('/submissions/:subId', authenticateToken, async (req, res, next) => {
     );
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Submission not found' });
+    }
+    if (rows[0].safety_only && !isSafetyOrAdminUser(req)) {
+      return res.status(403).json({ error: 'This document is restricted to Safety and Admin departments.' });
     }
     res.json(rows[0]);
   } catch (err) {
@@ -177,6 +191,9 @@ router.get('/:id', authenticateToken, async (req, res) => {
     );
 
     if (forms.length === 0) return res.status(404).json({ error: 'Form not found' });
+    if (forms[0].safety_only && !isSafetyOrAdminUser(req)) {
+      return res.status(403).json({ error: 'This form is restricted to Safety and Admin departments.' });
+    }
     res.json(forms[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -187,7 +204,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
 router.post('/', authenticateToken, requireSafetyOrAdmin, async (req, res) => {
   try {
     const companyId = req.user.companyId || 1;
-    const { title, description, divisionId, fields, requiresSignature } = req.body;
+    const { title, description, divisionId, fields, requiresSignature, safetyOnly } = req.body;
     if (!title || !fields) {
       return res.status(400).json({ error: 'Form title and field definitions are required' });
     }
@@ -195,8 +212,8 @@ router.post('/', authenticateToken, requireSafetyOrAdmin, async (req, res) => {
     const fieldsJson = typeof fields === 'string' ? fields : JSON.stringify(fields);
 
     const [result] = await pool.query(
-      `INSERT INTO custom_forms (company_id, title, description, division_id, fields_json, requires_signature, created_by, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      `INSERT INTO custom_forms (company_id, title, description, division_id, fields_json, requires_signature, safety_only, created_by, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       [
         companyId,
         title,
@@ -204,6 +221,7 @@ router.post('/', authenticateToken, requireSafetyOrAdmin, async (req, res) => {
         divisionId || null,
         fieldsJson,
         requiresSignature ? 1 : 0,
+        safetyOnly ? 1 : 0,
         req.user.id
       ]
     );
@@ -218,7 +236,7 @@ router.post('/', authenticateToken, requireSafetyOrAdmin, async (req, res) => {
 router.put('/:id', authenticateToken, requireSafetyOrAdmin, async (req, res) => {
   try {
     const companyId = req.user.companyId || 1;
-    const { title, description, divisionId, fields, requiresSignature } = req.body;
+    const { title, description, divisionId, fields, requiresSignature, safetyOnly } = req.body;
     if (!title || !fields) {
       return res.status(400).json({ error: 'Form title and field definitions are required' });
     }
@@ -227,7 +245,7 @@ router.put('/:id', authenticateToken, requireSafetyOrAdmin, async (req, res) => 
 
     const [result] = await pool.query(
       `UPDATE custom_forms 
-       SET title = ?, description = ?, division_id = ?, fields_json = ?, requires_signature = ?
+       SET title = ?, description = ?, division_id = ?, fields_json = ?, requires_signature = ?, safety_only = ?
        WHERE id = ? AND company_id = ?`,
       [
         title,
@@ -235,6 +253,7 @@ router.put('/:id', authenticateToken, requireSafetyOrAdmin, async (req, res) => 
         divisionId || null,
         fieldsJson,
         requiresSignature ? 1 : 0,
+        safetyOnly ? 1 : 0,
         req.params.id,
         companyId
       ]
@@ -283,10 +302,13 @@ router.post('/:id/draft', authenticateToken, async (req, res) => {
     const { draftId, jobId, divisionId, responses } = req.body;
 
     const [forms] = await pool.query(
-      'SELECT id, division_id FROM custom_forms WHERE id = ? AND company_id = ?',
+      'SELECT id, division_id, safety_only FROM custom_forms WHERE id = ? AND company_id = ?',
       [formId, companyId]
     );
     if (forms.length === 0) return res.status(404).json({ error: 'Form not found' });
+    if (forms[0].safety_only && !isSafetyOrAdminUser(req)) {
+      return res.status(403).json({ error: 'This form is restricted to Safety and Admin departments.' });
+    }
 
     let resolvedJobId = jobId || null;
     if (!resolvedJobId && responses && typeof responses === 'object') {
@@ -340,6 +362,9 @@ router.post('/:id/submit', authenticateToken, async (req, res) => {
 
     if (forms.length === 0) return res.status(404).json({ error: 'Form not found' });
     const form = forms[0];
+    if (form.safety_only && !isSafetyOrAdminUser(req)) {
+      return res.status(403).json({ error: 'This form is restricted to Safety and Admin departments.' });
+    }
 
     let resolvedJobId = jobId || null;
     let jobNumber = 'Unassigned';
@@ -490,11 +515,30 @@ router.post('/:id/submit', authenticateToken, async (req, res) => {
       );
     }
 
+    // Auto-create Corrective Actions (CAPA) for any FAIL / NO / flagged items
+    const autoCapas = await autoCreateCapasFromSubmission({
+      companyId,
+      divisionId: divisionId || form.division_id || null,
+      jobId: jobId || null,
+      submissionId,
+      formTitle: form.title,
+      responses: Array.isArray(responses) ? responses : [],
+      createdBy: req.user.id
+    });
+
+    await logActivity(req, {
+      action: 'FORM_SUBMITTED',
+      entityType: 'form_submission',
+      entityId: submissionId,
+      details: { formId: Number(formId), formTitle: form.title, autoCapasCreated: autoCapas.length }
+    });
+
     res.status(201).json({
       message: 'Safety document signed and saved successfully',
       submissionId,
       pdfPath,
-      remoteToken
+      remoteToken,
+      autoCapasCreated: autoCapas.length
     });
   } catch (err) {
     console.error('Form submission error:', err);
@@ -937,6 +981,10 @@ router.get('/submissions/history', authenticateToken, async (req, res) => {
       WHERE fs.company_id = ? AND fs.status != 'in_progress'
     `;
     const params = [companyId];
+
+    if (!isSafetyOrAdminUser(req)) {
+      query += ` AND cf.safety_only = 0`;
+    }
 
     if (req.user.role === 'technician') {
       query += ` AND (

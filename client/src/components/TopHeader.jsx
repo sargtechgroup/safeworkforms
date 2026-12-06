@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ChevronDown, Check, ShieldCheck, Copy, Download, Bell, BellRing } from 'lucide-react';
+import NotificationBell from './NotificationBell';
 
 export default function TopHeader({ activeDivision, setActiveDivision, divisions = [], user }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -162,6 +163,7 @@ export default function TopHeader({ activeDivision, setActiveDivision, divisions
 
       {/* Right Side: Install PWA, Notifications & Division Selector */}
       <div className="flex items-center space-x-2">
+        <NotificationBell />
         {installPrompt && !isInstalled && (
           <button
             type="button"

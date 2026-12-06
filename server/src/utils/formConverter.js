@@ -308,7 +308,7 @@ export async function convertPdfToForm(buffer, originalName = 'Imported PDF Form
   }
 
   // 2. Extract raw text using pdf-parse v2
-  const parser = new PDFParse({ data: buffer });
+  const parser = new PDFParse({ data: buffer, verbosity: 0 });
   try {
     const textResult = await parser.getText();
     extractedText = textResult?.text || '';

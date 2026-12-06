@@ -184,7 +184,8 @@ router.get('/:id', authenticateToken, async (req, res) => {
        FROM form_submissions fs
        JOIN custom_forms cf ON fs.form_id = cf.id
        JOIN users u ON fs.technician_id = u.id
-       WHERE fs.job_id = ? AND fs.company_id = ?
+       WHERE fs.job_id = ? AND fs.company_id = ? AND fs.status != 'in_progress'
+         ${req.user.role === 'admin' || req.user.role === 'safety' ? '' : 'AND cf.safety_only = 0'}
        ORDER BY fs.submitted_at DESC`,
       [req.params.id, companyId]
     );

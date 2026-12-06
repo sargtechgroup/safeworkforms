@@ -206,6 +206,11 @@ export default function FormsList({ activeDivision }) {
                       <span className="text-[10px] font-medium px-2 py-0.5 bg-slate-100 text-slate-600 rounded whitespace-nowrap">
                         {form.division_name || 'General'}
                       </span>
+                      {form.safety_only ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded whitespace-nowrap">
+                          Safety &amp; Admin Only
+                        </span>
+                      ) : null}
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
                       {form.description || `${fieldCount} verification items • Digital touch signature required`}

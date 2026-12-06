@@ -55,7 +55,9 @@ export const AuthProvider = ({ children }) => {
 
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error || 'Login failed');
+      const err = new Error(data.error || 'Login failed');
+      err.code = data.code || null;
+      throw err;
     }
 
     const enriched = {
@@ -71,6 +73,47 @@ export const AuthProvider = ({ children }) => {
     return enriched;
   };
 
+  const registerProfile = async (payload) => {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Failed to create profile');
+    }
+    const enriched = {
+      ...data.user,
+      companyUuid: data.user.companyUuid || 'e6365603-dd97-49d5-afbe-7df91db57573',
+      companyName: data.user.companyName || 'Maxxna Energy Services'
+    };
+    setToken(data.token);
+    setUser(enriched);
+    localStorage.setItem('safetydocs_token', data.token);
+    localStorage.setItem('safetydocs_user', JSON.stringify(enriched));
+    return enriched;
+  };
+
+  const updateProfile = async (payload) => {
+    const res = await fetch('/api/auth/profile', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Failed to save profile');
+    }
+    const updated = { ...user, ...data.profile, profileCompleted: true };
+    setUser(updated);
+    localStorage.setItem('safetydocs_user', JSON.stringify(updated));
+    return updated;
+  };
+
   const logout = () => {
     setToken(null);
     setUser(null);
@@ -79,10 +122,10 @@ export const AuthProvider = ({ children }) => {
   };
 
   const isAdmin = user?.role === 'admin';
-  const canViewAudits = user?.role === 'admin' || user?.role === 'safety';
+  const canViewAudits = ['admin', 'safety', 'division_manager', 'client_auditor'].includes(user?.role);
 
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, isAdmin, canViewAudits, loading }}>
+    <AuthContext.Provider value={{ user, token, login, registerProfile, updateProfile, logout, isAdmin, canViewAudits, loading }}>
       {children}
     </AuthContext.Provider>
   );

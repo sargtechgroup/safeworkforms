@@ -1,25 +1,10 @@
 {
-  "name": "Safety Site Docs",
+  "name": "SafetyDocs Enterprise Field",
   "short_name": "SafetyDocs",
-  "description": "Field safety compliance, FLHA, vehicle inspections, audits, and digital signatures.",
+  "description": "Offline-first field safety forms, JSAs, SWPs, CAPA, and compliance management.",
   "start_url": "/",
-  "scope": "/",
   "display": "standalone",
-  "orientation": "any",
-  "theme_color": "#f97316",
   "background_color": "#ffffff",
-  "icons": [
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
-  ]
+  "theme_color": "#f97316",
+  "orientation": "portrait-primary"
 }

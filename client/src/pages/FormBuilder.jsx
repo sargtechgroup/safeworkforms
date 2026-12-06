@@ -30,6 +30,7 @@ import {
   Repeat
 } from 'lucide-react';
 import EnergyWheelField from '../components/EnergyWheelField';
+import EditableImageField from '../components/EditableImageField';
 
 const FIELD_TYPES = [
   { value: 'yesno', label: 'Yes / No / N/A' },
@@ -45,7 +46,7 @@ const FIELD_TYPES = [
   { value: 'select', label: 'Dropdown Select' },
   { value: 'multiselect', label: 'Multi-Select Check Off' },
   { value: 'energy_wheel', label: 'Energy Wheel (Circle Factors)' },
-  { value: 'image_annotate', label: 'Image / Diagram (Circle Factors)' },
+  { value: 'image_annotate', label: 'Editable Image (Draw & Write)' },
   { value: 'jha_review', label: 'JHA Selection & Sign-Off' },
   { value: 'swp_review', label: 'Safe Work Practice & Sign-Off' },
   { value: 'info', label: 'Notice / Info Banner' }
@@ -63,6 +64,7 @@ export default function FormBuilder() {
   const [description, setDescription] = useState('');
   const [divisionId, setDivisionId] = useState('');
   const [requiresSignature, setRequiresSignature] = useState(true);
+  const [safetyOnly, setSafetyOnly] = useState(false);
   const [fields, setFields] = useState([
     { id: 'f1', section: 'General Information', type: 'text', label: 'Work Area / Specific Location', required: true },
     { id: 'f2', section: 'Safety Verification', type: '3way', label: 'PPE inspected and verified (Hard Hat, Boots, Eye Protection, Gloves)' },
@@ -104,6 +106,7 @@ export default function FormBuilder() {
         setDescription(formData.description || '');
         setDivisionId(formData.division_id ? String(formData.division_id) : '');
         setRequiresSignature(Boolean(formData.requires_signature));
+        setSafetyOnly(Boolean(formData.safety_only));
         try {
           const parsed = JSON.parse(formData.fields_json || '[]');
           if (Array.isArray(parsed)) setFields(parsed);
@@ -334,6 +337,7 @@ export default function FormBuilder() {
     setTitle('Safety Site Visit');
     setDescription('Safety supervisor / management site visit inspection, crew verification, hazard observations, and corrective actions.');
     setRequiresSignature(true);
+    setSafetyOnly(true);
     setFields([
       { id: 'sv_date', type: 'date', label: 'Visit Date', required: true, section: 'Site Visit Information' },
       { id: 'sv_time', type: 'time', label: 'Visit Time', required: true, section: 'Site Visit Information' },
@@ -376,7 +380,8 @@ export default function FormBuilder() {
           description: description.trim(),
           divisionId: divisionId || null,
           fields,
-          requiresSignature
+          requiresSignature,
+          safetyOnly
         })
       });
 
@@ -452,32 +457,46 @@ export default function FormBuilder() {
       );
     }
 
-    if (field.type === 'energy_wheel' || field.type === 'image_annotate') {
+    if (field.type === 'energy_wheel') {
+      return <EnergyWheelField value="" onChange={() => {}} customImageUrl={field.imageUrl || null} readOnly />;
+    }
+
+    if (field.type === 'image_annotate') {
       return (
-        <div className="space-y-2">
-          {field.type === 'image_annotate' && (
-            <div className="flex items-center space-x-2">
-              <label className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded text-[11px] font-bold text-slate-700 cursor-pointer">
-                Upload Diagram / Wheel Image
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onloadend = () => handleUpdateField(field.id, { imageUrl: reader.result });
-                    reader.readAsDataURL(file);
-                  }}
-                />
-              </label>
-              {field.imageUrl && (
-                <span className="text-[11px] text-emerald-700 font-semibold">Custom image loaded</span>
-              )}
-            </div>
-          )}
-          <EnergyWheelField value="" onChange={() => {}} customImageUrl={field.imageUrl || null} readOnly />
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded text-[11px] font-bold text-blue-700 cursor-pointer inline-flex items-center gap-1.5">
+              <Upload className="w-3.5 h-3.5" />
+              <span>{field.imageUrl ? 'Replace Editable Image' : 'Upload Editable Image'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onloadend = () => handleUpdateField(field.id, { imageUrl: reader.result });
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </label>
+            {field.imageUrl && (
+              <>
+                <span className="text-[11px] text-emerald-700 font-semibold">
+                  Users can draw &amp; write on this image when filling the form
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleUpdateField(field.id, { imageUrl: '' })}
+                  className="text-[11px] text-red-600 hover:underline font-semibold cursor-pointer"
+                >
+                  Remove
+                </button>
+              </>
+            )}
+          </div>
+          <EditableImageField baseImageUrl={field.imageUrl || null} label={field.label} readOnly />
         </div>
       );
     }
@@ -793,6 +812,19 @@ export default function FormBuilder() {
                 Require Touch Signature
               </label>
             </div>
+
+            <div className="flex items-center space-x-2 pt-4">
+              <input
+                type="checkbox"
+                id="safetyOnly"
+                checked={safetyOnly}
+                onChange={(e) => setSafetyOnly(e.target.checked)}
+                className="rounded text-amber-500 cursor-pointer"
+              />
+              <label htmlFor="safetyOnly" className="text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                Safety &amp; Admin Only
+              </label>
+            </div>
           </div>
         </div>
 
@@ -1076,7 +1108,8 @@ export default function FormBuilder() {
                 type="button"
                 onClick={() => setRequiresSignature(!requiresSignature)}
                 className={`px-3 py-1 rounded text-xs font-bold border cursor-pointer transition ${
-                  requiresSignature
+                  requiresSignature,
+          safetyOnly
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-slate-100 text-slate-500 border-slate-200'
                 }`}

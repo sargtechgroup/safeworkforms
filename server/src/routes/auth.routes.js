@@ -1,15 +1,62 @@
 import express from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pool from '../db.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { logActivity } from '../utils/activityLogger.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'safetydocs_jwt_secret_change_in_production_key_2026';
 
+const MAX_FAILED_LOGINS = 5;
+const LOCKOUT_MINUTES = 15;
+
+function validatePasswordStrength(password) {
+  if (!password || password.length < 8) {
+    return 'Password must be at least 8 characters long (SOC 2 security policy).';
+  }
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+    return 'Password must include uppercase, lowercase, and at least one number.';
+  }
+  return null;
+}
+
+let profileColsPromise = null;
+async function ensureProfileColumns() {
+  if (!profileColsPromise) {
+    profileColsPromise = (async () => {
+      const cols = [
+        { name: 'job_title', def: 'VARCHAR(120) NULL' },
+        { name: 'emergency_contact_name', def: 'VARCHAR(160) NULL' },
+        { name: 'emergency_contact_phone', def: 'VARCHAR(64) NULL' },
+        { name: 'profile_completed', def: 'TINYINT(1) NOT NULL DEFAULT 0' },
+        { name: 'passport_token', def: 'VARCHAR(64) NULL UNIQUE' },
+        { name: 'failed_login_attempts', def: 'INT NOT NULL DEFAULT 0' },
+        { name: 'locked_until', def: 'DATETIME NULL' }
+      ];
+      for (const c of cols) {
+        const [rows] = await pool.query(
+          `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = ?`,
+          [c.name]
+        );
+        if (rows.length === 0) {
+          await pool.query(`ALTER TABLE \`users\` ADD COLUMN \`${c.name}\` ${c.def}`);
+        }
+      }
+    })().catch((err) => {
+      profileColsPromise = null;
+      console.error('Failed to ensure profile columns:', err.message);
+    });
+  }
+  return profileColsPromise;
+}
+
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
   try {
+    await ensureProfileColumns();
     const { email, password } = req.body;
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password required' });
@@ -27,14 +74,64 @@ router.post('/login', async (req, res) => {
     );
 
     if (users.length === 0) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(404).json({
+        error: 'No profile found for this email. Would you like to create one?',
+        code: 'NO_PROFILE'
+      });
     }
 
     const user = users[0];
+
+    // SOC 2 CC6.1: Check account lockout status
+    if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
+      const minsLeft = Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 60000);
+      await logActivity(req, {
+        action: 'LOGIN_BLOCKED_LOCKED_OUT',
+        entityType: 'auth',
+        entityId: user.id,
+        details: { email: user.email, minsLeft },
+        userOverride: { id: user.id, email: user.email, firstName: user.first_name, lastName: user.last_name, role: user.role, companyId: user.company_id || 1 }
+      });
+      return res.status(423).json({
+        error: `Account temporarily locked due to repeated failed logins. Try again in ${minsLeft} minute(s).`
+      });
+    }
+
     const passwordMatch = await bcrypt.compare(password, user.password_hash);
     if (!passwordMatch) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      const nextFails = (Number(user.failed_login_attempts) || 0) + 1;
+      const shouldLock = nextFails >= MAX_FAILED_LOGINS;
+      const lockUntil = shouldLock ? new Date(Date.now() + LOCKOUT_MINUTES * 60000) : null;
+      await pool.query(
+        'UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?',
+        [nextFails, lockUntil, user.id]
+      );
+      await logActivity(req, {
+        action: shouldLock ? 'LOGIN_LOCKED_OUT' : 'LOGIN_FAILED',
+        entityType: 'auth',
+        entityId: user.id,
+        details: { email: user.email, failedAttempts: nextFails },
+        userOverride: { id: user.id, email: user.email, firstName: user.first_name, lastName: user.last_name, role: user.role, companyId: user.company_id || 1 }
+      });
+      return res.status(401).json({
+        error: shouldLock
+          ? `Too many failed attempts. Account locked for ${LOCKOUT_MINUTES} minutes.`
+          : 'Invalid email or password'
+      });
     }
+
+    // Reset failed login counter on successful authentication
+    if (Number(user.failed_login_attempts) > 0 || user.locked_until) {
+      await pool.query('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?', [user.id]);
+    }
+
+    await logActivity(req, {
+      action: 'LOGIN_SUCCESS',
+      entityType: 'auth',
+      entityId: user.id,
+      details: { email: user.email },
+      userOverride: { id: user.id, email: user.email, firstName: user.first_name, lastName: user.last_name, role: user.role, companyId: user.company_id || 1 }
+    });
 
     const divisionIds = user.division_ids ? user.division_ids.split(',').map(Number) : [];
 
@@ -75,6 +172,11 @@ router.post('/login', async (req, res) => {
         companyName: user.company_name || null,
         firstName: user.first_name,
         lastName: user.last_name,
+        phone: user.phone || '',
+        jobTitle: user.job_title || '',
+        emergencyContactName: user.emergency_contact_name || '',
+        emergencyContactPhone: user.emergency_contact_phone || '',
+        profileCompleted: Boolean(user.profile_completed),
         divisions: assignedDivisions,
         divisionIds
       }
@@ -85,11 +187,163 @@ router.post('/login', async (req, res) => {
   }
 });
 
+// POST /api/auth/register - Create a new worker profile & sign in
+router.post('/register', async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    const {
+      firstName,
+      lastName,
+      email,
+      password,
+      phone = '',
+      jobTitle = '',
+      emergencyContactName = '',
+      emergencyContactPhone = ''
+    } = req.body;
+
+    if (!firstName || !lastName || !email || !password) {
+      return res.status(400).json({ error: 'First name, last name, email, and password are required.' });
+    }
+
+    const pwdError = validatePasswordStrength(password);
+    if (pwdError) {
+      return res.status(400).json({ error: pwdError });
+    }
+
+    const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [email.trim()]);
+    if (existing.length > 0) {
+      return res.status(409).json({ error: 'A profile with this email already exists. Please sign in.' });
+    }
+
+    const [companies] = await pool.query('SELECT id, uuid, name FROM companies ORDER BY id ASC LIMIT 1');
+    const company = companies[0] || { id: 1, uuid: null, name: 'Maxxna Energy Services' };
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const passportToken = crypto.randomBytes(16).toString('hex');
+
+    const [result] = await pool.query(
+      `INSERT INTO users
+        (company_id, first_name, last_name, email, password_hash, role, phone, job_title, emergency_contact_name, emergency_contact_phone, profile_completed, passport_token, status)
+       VALUES (?, ?, ?, ?, ?, 'technician', ?, ?, ?, ?, 1, ?, 'active')`,
+      [
+        company.id,
+        firstName.trim(),
+        lastName.trim(),
+        email.trim(),
+        passwordHash,
+        phone.trim() || null,
+        jobTitle.trim() || null,
+        emergencyContactName.trim() || null,
+        emergencyContactPhone.trim() || null,
+        passportToken
+      ]
+    );
+
+    const newUserId = result.insertId;
+    const token = jwt.sign(
+      {
+        id: newUserId,
+        email: email.trim(),
+        role: 'technician',
+        companyId: company.id,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        divisions: []
+      },
+      JWT_SECRET,
+      { expiresIn: '30d' }
+    );
+
+    res.status(201).json({
+      token,
+      user: {
+        id: newUserId,
+        email: email.trim(),
+        role: 'technician',
+        companyId: company.id,
+        companyUuid: company.uuid || null,
+        companyName: company.name || null,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        phone: phone.trim(),
+        jobTitle: jobTitle.trim(),
+        emergencyContactName: emergencyContactName.trim(),
+        emergencyContactPhone: emergencyContactPhone.trim(),
+        profileCompleted: true,
+        divisions: [],
+        divisionIds: []
+      }
+    });
+  } catch (err) {
+    console.error('Register profile error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PUT /api/auth/profile - Complete or update current user's worker profile
+router.put('/profile', authenticateToken, async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    const {
+      firstName,
+      lastName,
+      phone = '',
+      jobTitle = '',
+      emergencyContactName = '',
+      emergencyContactPhone = ''
+    } = req.body;
+
+    if (!firstName || !firstName.trim() || !lastName || !lastName.trim()) {
+      return res.status(400).json({ error: 'First name and last name are required.' });
+    }
+
+    const [existing] = await pool.query('SELECT passport_token FROM users WHERE id = ?', [req.user.id]);
+    const passportToken = existing[0]?.passport_token || crypto.randomBytes(16).toString('hex');
+
+    await pool.query(
+      `UPDATE users
+       SET first_name = ?, last_name = ?, phone = ?, job_title = ?,
+           emergency_contact_name = ?, emergency_contact_phone = ?,
+           profile_completed = 1, passport_token = ?
+       WHERE id = ?`,
+      [
+        firstName.trim(),
+        lastName.trim(),
+        phone.trim() || null,
+        jobTitle.trim() || null,
+        emergencyContactName.trim() || null,
+        emergencyContactPhone.trim() || null,
+        passportToken,
+        req.user.id
+      ]
+    );
+
+    res.json({
+      success: true,
+      profile: {
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        phone: phone.trim(),
+        jobTitle: jobTitle.trim(),
+        emergencyContactName: emergencyContactName.trim(),
+        emergencyContactPhone: emergencyContactPhone.trim(),
+        profileCompleted: true,
+        passportToken
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/auth/me
 router.get('/me', authenticateToken, async (req, res) => {
   try {
+    await ensureProfileColumns();
     const [users] = await pool.query(
       `SELECT u.id, u.email, u.first_name, u.last_name, u.role, u.company_id, u.phone, u.status,
+              u.job_title, u.emergency_contact_name, u.emergency_contact_phone, u.profile_completed,
               c.uuid as company_uuid, c.name as company_name,
               GROUP_CONCAT(ud.division_id) as division_ids
        FROM users u
@@ -122,7 +376,11 @@ router.get('/me', authenticateToken, async (req, res) => {
       companyName: user.company_name || null,
       firstName: user.first_name,
       lastName: user.last_name,
-      phone: user.phone,
+      phone: user.phone || '',
+      jobTitle: user.job_title || '',
+      emergencyContactName: user.emergency_contact_name || '',
+      emergencyContactPhone: user.emergency_contact_phone || '',
+      profileCompleted: Boolean(user.profile_completed),
       divisions: assignedDivisions,
       divisionIds
     });

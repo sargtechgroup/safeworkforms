@@ -13,6 +13,19 @@ import documentRoutes from './routes/document.routes.js';
 import auditRoutes from './routes/audit.routes.js';
 import companyRoutes from './routes/company.routes.js';
 import integrationRoutes from './routes/integration.routes.js';
+import capaRoutes from './routes/capa.routes.js';
+import certificationRoutes from './routes/certification.routes.js';
+import equipmentRoutes from './routes/equipment.routes.js';
+import scheduleRoutes from './routes/schedule.routes.js';
+import enterpriseRoutes from './routes/enterprise.routes.js';
+import incidentRoutes from './routes/incident.routes.js';
+import permitRoutes from './routes/permit.routes.js';
+import musterRoutes from './routes/muster.routes.js';
+import sdsRoutes from './routes/sds.routes.js';
+import vendorRoutes from './routes/vendor.routes.js';
+import notificationRoutes from './routes/notification.routes.js';
+import trainingRoutes from './routes/training.routes.js';
+import { securityHeaders, authRateLimiter, apiRateLimiter } from './middleware/security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,6 +33,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, '../.env') });
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 5000;
 
 // Ensure upload directories exist
@@ -31,10 +45,14 @@ const signedUploadDir = path.join(uploadRoot, 'signed');
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 });
 
-// Middlewares
+// Middlewares (SOC 2 Security Headers & Rate Limiting)
+app.use(securityHeaders);
 app.use(cors());
 app.use(express.json({ limit: '25mb' })); // Support base64 signatures and form payload
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+app.use('/api', apiRateLimiter);
+app.use('/api/auth/login', authRateLimiter);
+app.use('/api/auth/register', authRateLimiter);
 
 // Static route for uploaded and generated files
 app.use('/uploads', express.static(uploadRoot));
@@ -48,6 +66,18 @@ app.use('/api/documents', documentRoutes);
 app.use('/api/audits', auditRoutes);
 app.use('/api/company', companyRoutes);
 app.use('/api/integrations', integrationRoutes);
+app.use('/api/capa', capaRoutes);
+app.use('/api/certifications', certificationRoutes);
+app.use('/api/equipment', equipmentRoutes);
+app.use('/api/schedules', scheduleRoutes);
+app.use('/api/enterprise', enterpriseRoutes);
+app.use('/api/incidents', incidentRoutes);
+app.use('/api/permits', permitRoutes);
+app.use('/api/muster', musterRoutes);
+app.use('/api/sds', sdsRoutes);
+app.use('/api/vendors', vendorRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/training', trainingRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

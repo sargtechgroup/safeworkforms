@@ -18,6 +18,23 @@ import Metrics from './pages/Metrics';
 import History from './pages/History';
 import Settings from './pages/Settings';
 import RemoteSign from './pages/RemoteSign';
+import CorrectiveActions from './pages/CorrectiveActions';
+import Certifications from './pages/Certifications';
+import Equipment from './pages/Equipment';
+import Schedules from './pages/Schedules';
+import EnterpriseHub from './pages/EnterpriseHub';
+import WorkerProfile from './pages/WorkerProfile';
+import PublicPassport from './pages/PublicPassport';
+import Incidents from './pages/Incidents';
+import Permits from './pages/Permits';
+import SiteMuster from './pages/SiteMuster';
+import SdsBinder from './pages/SdsBinder';
+import Vendors from './pages/Vendors';
+import VendorPortal from './pages/VendorPortal';
+import Training from './pages/Training';
+import OfflineSyncBanner from './components/OfflineSyncBanner';
+import ProfileSetupModal from './components/ProfileSetupModal';
+import IdleSessionGuard from './components/IdleSessionGuard';
 import { Loader2 } from 'lucide-react';
 
 function ProtectedRoute({ children, adminOnly = false, safetyOrAdminOnly = false }) {
@@ -50,7 +67,11 @@ function ProtectedRoute({ children, adminOnly = false, safetyOrAdminOnly = false
 export default function App() {
   const { user, token } = useAuth();
   const location = useLocation();
-  const isRemoteSignPage = location.pathname.startsWith('/sign-remote');
+  const isRemoteSignPage =
+    location.pathname.startsWith('/sign-remote') ||
+    location.pathname.startsWith('/passport') ||
+    location.pathname.startsWith('/vendor-portal') ||
+    location.pathname.startsWith('/sds-binder');
 
   const [divisions, setDivisions] = useState([]);
   const [activeDivision, setActiveDivision] = useState(null);
@@ -93,6 +114,9 @@ export default function App() {
           user={user}
         />
       )}
+      {user && !isRemoteSignPage && <OfflineSyncBanner />}
+      {user && !isRemoteSignPage && <ProfileSetupModal />}
+      {user && !isRemoteSignPage && <IdleSessionGuard />}
 
       <div className="flex-1 flex overflow-hidden">
         {user && !isRemoteSignPage && <Sidebar />}
@@ -100,8 +124,11 @@ export default function App() {
         <main className="flex-1 min-w-0 bg-white overflow-y-auto overflow-x-hidden pb-16 md:pb-0">
           <div className="h-full">
             <Routes>
-              {/* Public Remote Signing Route for Clients & External Workers */}
+              {/* Public Remote Signing, Worker QR Passport, Vendor Portal & Public SDS Binder */}
               <Route path="/sign-remote/:token" element={<RemoteSign />} />
+              <Route path="/passport/:token" element={<PublicPassport />} />
+              <Route path="/vendor-portal/:token" element={<VendorPortal />} />
+              <Route path="/sds-binder/:companyId" element={<SdsBinder publicMode />} />
 
               <Route path="/login" element={!user ? <Login /> : <Navigate to="/" replace />} />
               <Route
@@ -173,6 +200,110 @@ export default function App() {
                 element={
                   <ProtectedRoute safetyOrAdminOnly>
                     <Metrics activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/actions"
+                element={
+                  <ProtectedRoute>
+                    <CorrectiveActions activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/certifications"
+                element={
+                  <ProtectedRoute>
+                    <Certifications activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/equipment"
+                element={
+                  <ProtectedRoute>
+                    <Equipment activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/schedules"
+                element={
+                  <ProtectedRoute safetyOrAdminOnly>
+                    <Schedules activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/enterprise"
+                element={
+                  <ProtectedRoute safetyOrAdminOnly>
+                    <EnterpriseHub activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <WorkerProfile />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/workers/:userId"
+                element={
+                  <ProtectedRoute>
+                    <WorkerProfile />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/incidents"
+                element={
+                  <ProtectedRoute>
+                    <Incidents activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/permits"
+                element={
+                  <ProtectedRoute>
+                    <Permits activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/site-muster"
+                element={
+                  <ProtectedRoute>
+                    <SiteMuster activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/sds"
+                element={
+                  <ProtectedRoute>
+                    <SdsBinder activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/vendors"
+                element={
+                  <ProtectedRoute safetyOrAdminOnly>
+                    <Vendors />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/training"
+                element={
+                  <ProtectedRoute>
+                    <Training activeDivision={activeDivision} />
                   </ProtectedRoute>
                 }
               />

@@ -488,9 +488,13 @@ export async function generateSignedSafetyPdf({
         rawVal === 'YES' ||
         rawVal === 'NO' ||
         rawVal === 'NA';
+      const isEditableImage =
+        item.type === 'image_annotate' ||
+        (typeof rawVal === 'string' && rawVal.startsWith('data:image/'));
       const isEnergyWheel =
-        item.type === 'energy_wheel' ||
-        (item.label || '').toLowerCase().includes('energy wheel');
+        !isEditableImage &&
+        (item.type === 'energy_wheel' ||
+          (item.label || '').toLowerCase().includes('energy wheel'));
       const isListType =
         item.type === 'multiselect' ||
         item.type === 'jha_review' ||
@@ -514,6 +518,67 @@ export async function generateSignedSafetyPdf({
             });
           });
         });
+        continue;
+      }
+
+      // 0.5. Editable / Annotated Image Row
+      if (isEditableImage) {
+        const labelLines = wrapText(item.label || 'Annotated Image', 92);
+        const labelBlockH = labelLines.length * 11 + 8;
+        let embeddedImg = null;
+        if (typeof rawVal === 'string' && rawVal.startsWith('data:image/') && rawVal.includes(',')) {
+          try {
+            const [headerPart, base64Part] = rawVal.split(',');
+            const imgBytes = Buffer.from(base64Part, 'base64');
+            const isJpg = /jpeg|jpg/i.test(headerPart);
+            embeddedImg = isJpg ? await pdfDoc.embedJpg(imgBytes) : await pdfDoc.embedPng(imgBytes);
+          } catch (e) {
+            embeddedImg = null;
+          }
+        }
+        if (embeddedImg) {
+          const dims = embeddedImg.scaleToFit(boxWidth - 24, 340);
+          const rowH = labelBlockH + dims.height + 14;
+          ensureSpace(rowH + 6);
+          drawRowBox(rowH, (topY) => {
+            labelLines.forEach((l, idx) => {
+              page.drawText(l, {
+                x: marginX + 10,
+                y: topY - 12 - idx * 11,
+                size: 7.5,
+                font: fontBold,
+                color: colorDark
+              });
+            });
+            page.drawImage(embeddedImg, {
+              x: marginX + (boxWidth - dims.width) / 2,
+              y: topY - labelBlockH - dims.height - 4,
+              width: dims.width,
+              height: dims.height
+            });
+          });
+        } else {
+          const rowH = labelBlockH + 16;
+          ensureSpace(rowH);
+          drawRowBox(rowH, (topY) => {
+            labelLines.forEach((l, idx) => {
+              page.drawText(l, {
+                x: marginX + 10,
+                y: topY - 12 - idx * 11,
+                size: 7.5,
+                font: fontBold,
+                color: colorDark
+              });
+            });
+            page.drawText('No image attached', {
+              x: marginX + 10,
+              y: topY - labelBlockH - 6,
+              size: 7.5,
+              font: fontRegular,
+              color: colorMuted
+            });
+          });
+        }
         continue;
       }
 
@@ -848,7 +913,9 @@ export async function generateSignedResourcePdf({
   signerName,
   signatureDataUrl,
   notes,
-  photos = []
+  photos = [],
+  pdfAnnotations = [],
+  pdfFieldValues = {}
 }) {
   const uploadsRoot = path.join(__dirname, '../../');
   const absSourcePath = originalFilePath
@@ -865,6 +932,59 @@ export async function generateSignedResourcePdf({
 
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  // Fill native AcroForm PDF fields if any were provided
+  if (pdfFieldValues && typeof pdfFieldValues === 'object' && Object.keys(pdfFieldValues).length > 0) {
+    try {
+      const form = pdfDoc.getForm();
+      for (const [fieldName, rawVal] of Object.entries(pdfFieldValues)) {
+        if (rawVal === undefined || rawVal === null || rawVal === '') continue;
+        try {
+          const field = form.getField(fieldName);
+          const ctorName = field.constructor?.name || '';
+          if (ctorName === 'PDFCheckBox') {
+            if (rawVal === true || rawVal === 'true' || rawVal === 'yes') field.check();
+            else field.uncheck();
+          } else if (typeof field.setText === 'function') {
+            field.setText(sanitizeWinAnsi(String(rawVal)));
+          } else if (typeof field.select === 'function') {
+            field.select(sanitizeWinAnsi(String(rawVal)));
+          }
+        } catch {
+          // ignore unmatched field names
+        }
+      }
+    } catch {
+      // PDF has no AcroForm
+    }
+  }
+
+  // Stamp free-placed text / checkmark annotations directly onto the original PDF pages
+  if (Array.isArray(pdfAnnotations) && pdfAnnotations.length > 0) {
+    const existingPages = pdfDoc.getPages();
+    for (const ann of pdfAnnotations) {
+      const textVal = ann?.text !== undefined && ann?.text !== null ? String(ann.text).trim() : '';
+      if (!textVal) continue;
+      const pIdx = Number(ann.pageIndex || 0);
+      if (pIdx < 0 || pIdx >= existingPages.length) continue;
+      const targetPage = existingPages[pIdx];
+      const { width: pw, height: ph } = targetPage.getSize();
+      const size = Math.min(24, Math.max(7, Number(ann.fontSize) || 10));
+      const x = Math.max(4, Math.min(pw - 10, pw * Number(ann.xPct || 0)));
+      const y = Math.max(4, Math.min(ph - size, ph * (1 - Number(ann.yPct || 0)) - size * 0.8));
+
+      const lines = sanitizeWinAnsi(textVal).split(/\r?\n/);
+      lines.forEach((line, lineIdx) => {
+        targetPage.drawText(line, {
+          x,
+          y: Math.max(4, y - lineIdx * (size + 3)),
+          size,
+          font: fontBold,
+          color: rgb(0.06, 0.14, 0.35)
+        });
+      });
+    }
+  }
 
   const page = pdfDoc.addPage([612, 792]);
   const { width, height } = page.getSize();
@@ -1008,4 +1128,197 @@ export async function generateSignedResourcePdf({
   fs.writeFileSync(fullPath, pdfBytes);
 
   return `/uploads/signed/${filename}`;
+}
+
+/**
+ * Generates an official landscape PDF Safety Training Certificate
+ * Returns { dataUrl, pdfPath, certNumber }
+ */
+export async function generateTrainingCertificatePdf({
+  workerName = 'Worker',
+  workerPhoto = null,
+  companyName = 'SafetyDocs Enterprise',
+  companyLogo = null,
+  courseTitle = 'Safety Training Course',
+  category = 'Safety Training',
+  score = 100,
+  issueDate = new Date().toISOString().slice(0, 10),
+  expiryDate = null,
+  certNumber = null
+}) {
+  const pdfDoc = await PDFDocument.create();
+  const width = 792; // Landscape US Letter
+  const height = 612;
+  const page = pdfDoc.addPage([width, height]);
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const navy = rgb(0.08, 0.14, 0.25);
+  const gold = rgb(0.88, 0.56, 0.08);
+  const slate = rgb(0.35, 0.40, 0.48);
+  const lightBg = rgb(0.985, 0.988, 0.995);
+
+  // Subtle background
+  page.drawRectangle({ x: 0, y: 0, width, height, color: lightBg });
+
+  // Outer Navy Border + Inner Gold Border
+  page.drawRectangle({
+    x: 24,
+    y: 24,
+    width: width - 48,
+    height: height - 48,
+    borderColor: navy,
+    borderWidth: 4
+  });
+  page.drawRectangle({
+    x: 34,
+    y: 34,
+    width: width - 68,
+    height: height - 68,
+    borderColor: gold,
+    borderWidth: 1.5
+  });
+
+  // Top Header Band
+  page.drawRectangle({
+    x: 35,
+    y: height - 118,
+    width: width - 70,
+    height: 83,
+    color: navy
+  });
+
+  // Optional Company Logo on Top Left
+  let headerTextX = 56;
+  if (companyLogo && typeof companyLogo === 'string' && companyLogo.includes(',')) {
+    try {
+      const [hdr, b64] = companyLogo.split(',');
+      const bytes = Buffer.from(b64, 'base64');
+      const img = /jpeg|jpg/i.test(hdr) ? await pdfDoc.embedJpg(bytes) : await pdfDoc.embedPng(bytes);
+      const dims = img.scaleToFit(110, 52);
+      page.drawImage(img, { x: 54, y: height - 102, width: dims.width, height: dims.height });
+      headerTextX = 54 + dims.width + 18;
+    } catch {
+      // ignore invalid logo
+    }
+  }
+
+  page.drawText(sanitizeWinAnsi(companyName || 'SafetyDocs Enterprise'), {
+    x: headerTextX,
+    y: height - 74,
+    size: 18,
+    font: fontBold,
+    color: rgb(1, 1, 1)
+  });
+  page.drawText('HEALTH, SAFETY & ENVIRONMENT TRAINING RECORD', {
+    x: headerTextX,
+    y: height - 94,
+    size: 9.5,
+    font: fontRegular,
+    color: rgb(0.96, 0.78, 0.35)
+  });
+
+  const finalCertNo = certNumber || `CERT-${Date.now().toString().slice(-7)}`;
+  const certNoLabel = `Certificate #: ${finalCertNo}`;
+  page.drawText(sanitizeWinAnsi(certNoLabel), {
+    x: width - 54 - fontRegular.widthOfTextAtSize(sanitizeWinAnsi(certNoLabel), 9.5),
+    y: height - 84,
+    size: 9.5,
+    font: fontRegular,
+    color: rgb(0.88, 0.90, 0.94)
+  });
+
+  // Optional Worker Profile Photo (top right below header)
+  if (workerPhoto && typeof workerPhoto === 'string' && workerPhoto.includes(',')) {
+    try {
+      const [hdr, b64] = workerPhoto.split(',');
+      const bytes = Buffer.from(b64, 'base64');
+      const img = /jpeg|jpg/i.test(hdr) ? await pdfDoc.embedJpg(bytes) : await pdfDoc.embedPng(bytes);
+      const dims = img.scaleToFit(94, 94);
+      const px = width - 150;
+      const py = height - 245;
+      page.drawRectangle({
+        x: px - 4,
+        y: py - 4,
+        width: dims.width + 8,
+        height: dims.height + 8,
+        color: rgb(1, 1, 1),
+        borderColor: gold,
+        borderWidth: 1.5
+      });
+      page.drawImage(img, { x: px, y: py, width: dims.width, height: dims.height });
+    } catch {
+      // ignore invalid photo
+    }
+  }
+
+  // Centered Certificate Title
+  const drawCentered = (text, yPos, size, font, color) => {
+    const clean = sanitizeWinAnsi(text);
+    const tw = font.widthOfTextAtSize(clean, size);
+    page.drawText(clean, { x: (width - tw) / 2, y: yPos, size, font, color });
+  };
+
+  drawCentered('CERTIFICATE OF COMPLETION', height - 172, 26, fontBold, navy);
+  drawCentered('This certifies that', height - 212, 12, fontRegular, slate);
+  drawCentered(workerName || 'Worker', height - 256, 30, fontBold, navy);
+
+  // Gold accent divider under worker name
+  page.drawLine({
+    start: { x: width / 2 - 170, y: height - 270 },
+    end: { x: width / 2 + 170, y: height - 270 },
+    thickness: 2,
+    color: gold
+  });
+
+  drawCentered('has successfully completed the required safety training program:', height - 302, 12, fontRegular, slate);
+
+  const titleLines = wrapText(courseTitle || 'Safety Training Course', 48).slice(0, 2);
+  titleLines.forEach((line, idx) => {
+    drawCentered(line, height - 338 - idx * 26, 20, fontBold, rgb(0.12, 0.25, 0.45));
+  });
+
+  drawCentered(`Category: ${category || 'Safety Training'}   •   Assessment Score: ${score ?? 100}%`, height - 398, 11, fontBold, slate);
+
+  // Bottom Metadata Grid
+  const metaY = 128;
+  const cols = [
+    { label: 'DATE COMPLETED', value: String(issueDate || '').slice(0, 10) || '—', x: 88 },
+    { label: 'VALID UNTIL', value: expiryDate ? String(expiryDate).slice(0, 10) : 'No Expiry', x: 280 },
+    { label: 'VERIFICATION STATUS', value: 'APPROVED & VERIFIED', x: 472 }
+  ];
+  for (const c of cols) {
+    page.drawText(c.label, { x: c.x, y: metaY + 18, size: 8.5, font: fontBold, color: slate });
+    page.drawText(sanitizeWinAnsi(c.value), { x: c.x, y: metaY, size: 11.5, font: fontBold, color: navy });
+    page.drawLine({
+      start: { x: c.x, y: metaY - 6 },
+      end: { x: c.x + 150, y: metaY - 6 },
+      thickness: 0.8,
+      color: rgb(0.78, 0.82, 0.88)
+    });
+  }
+
+  drawCentered(
+    'Issued electronically via SafetyDocs Enterprise LMS • Verifiable via Worker QR Safety Passport',
+    64,
+    8.5,
+    fontRegular,
+    slate
+  );
+
+  const pdfBytes = await pdfDoc.save();
+  const outputDir = path.join(__dirname, '../../uploads/signed');
+  if (!fs.existsSync(outputDir)) {
+    fs.mkdirSync(outputDir, { recursive: true });
+  }
+  const filename = `training_cert_${Date.now()}_${Math.round(Math.random() * 1e6)}.pdf`;
+  fs.writeFileSync(path.join(outputDir, filename), pdfBytes);
+
+  const dataUrl = `data:application/pdf;base64,${Buffer.from(pdfBytes).toString('base64')}`;
+  return {
+    dataUrl,
+    pdfPath: `/uploads/signed/${filename}`,
+    certNumber: finalCertNo
+  };
 }
