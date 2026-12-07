@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { ShieldAlert, Lock, Mail, ArrowRight, ShieldCheck, CheckCircle2, UserPlus, ArrowLeft } from 'lucide-react';
 
@@ -329,6 +330,25 @@ export default function Login() {
                 </div>
               </div>
 
+              <label className="flex items-start gap-2 text-[11px] text-slate-600 cursor-pointer pt-1">
+                <input type="checkbox" required className="mt-0.5 rounded border-slate-300 text-amber-600" />
+                <span>
+                  I acknowledge and agree to the{' '}
+                  <Link to="/privacy" className="text-blue-600 hover:underline font-semibold">
+                    Privacy Policy
+                  </Link>
+                  ,{' '}
+                  <Link to="/terms" className="text-blue-600 hover:underline font-semibold">
+                    Terms &amp; Electronic Signature Disclosure
+                  </Link>
+                  , and{' '}
+                  <Link to="/legal#acceptable-use" className="text-blue-600 hover:underline font-semibold">
+                    Acceptable Use Policy
+                  </Link>
+                  .
+                </span>
+              </label>
+
               <button
                 type="submit"
                 disabled={submitting}
@@ -338,6 +358,33 @@ export default function Login() {
               </button>
             </form>
           )}
+        </div>
+
+        {/* Enterprise Legal & Privacy Footer */}
+        <div className="mt-5 text-center text-[11px] text-slate-500 space-y-1">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <Link to="/privacy" className="hover:text-slate-800 hover:underline font-medium">
+              Privacy Policy
+            </Link>
+            <span>&bull;</span>
+            <Link to="/security-policy" className="hover:text-slate-800 hover:underline font-medium">
+              Information Security Policy
+            </Link>
+            <span>&bull;</span>
+            <Link to="/terms" className="hover:text-slate-800 hover:underline font-medium">
+              Terms &amp; E-Signature
+            </Link>
+            <span>&bull;</span>
+            <Link to="/legal" className="hover:text-slate-800 hover:underline font-medium">
+              All Policies &amp; DPA
+            </Link>
+          </div>
+          <p className="text-[10px] text-slate-400">
+            PIPEDA / Alberta &amp; BC PIPA Aligned &bull; SOC 2 Security Controls
+          </p>
+          <p className="text-[10px] text-slate-400">
+            &copy; {new Date().getFullYear()} Sarg Tech Group &mdash; SafetyDocs Enterprise. All rights reserved.
+          </p>
         </div>
       </div>
     </div>

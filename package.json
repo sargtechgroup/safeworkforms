@@ -9,6 +9,7 @@
     "server:dev": "npm.cmd --prefix server run dev",
     "client": "npm.cmd --prefix client run dev",
     "build": "npm.cmd --prefix client run build",
+    "package": "node scripts/build-deploy.mjs",
     "install:all": "npm.cmd install && npm.cmd --prefix server install && npm.cmd --prefix client install"
   },
   "devDependencies": {

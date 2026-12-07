@@ -26,7 +26,8 @@ import {
   Building2,
   GraduationCap,
   BookOpen,
-  Navigation
+  Navigation,
+  Scale
 } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 
@@ -107,6 +108,13 @@ export default function Sidebar() {
       label: 'Help & Docs',
       icon: BookOpen,
       to: '/help'
+    });
+
+    groups.push({
+      id: 'legal',
+      label: 'Privacy & Policies',
+      icon: Scale,
+      to: '/legal'
     });
 
     groups.push({
@@ -238,6 +246,12 @@ export default function Sidebar() {
             );
           })}
         </nav>
+        <div className="px-3 py-2.5 border-t border-slate-100 text-[10px] text-slate-400 leading-tight">
+          <Link to="/legal#copyright-ip" className="hover:text-slate-700 transition block">
+            &copy; {new Date().getFullYear()} Sarg Tech Group
+          </Link>
+          <span>SafetyDocs Enterprise &bull; All rights reserved</span>
+        </div>
       </aside>
 
       {/* Mobile Slide-Up Submenu Backdrop & Sheet */}

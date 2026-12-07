@@ -4,5 +4,7 @@ node_modules/
 **/.env
 client/dist/
 server/uploads/
+deploy/
+safetydocs-deploy.zip
 *.log
 .DS_Store

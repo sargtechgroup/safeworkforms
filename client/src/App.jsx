@@ -43,6 +43,7 @@ const HelpDocs = lazy(() => import('./pages/HelpDocs'));
 const JhscDrills = lazy(() => import('./pages/JhscDrills'));
 const WorkerCompliance = lazy(() => import('./pages/WorkerCompliance'));
 const JourneyManagement = lazy(() => import('./pages/JourneyManagement'));
+const LegalPolicies = lazy(() => import('./pages/LegalPolicies'));
 
 function ProtectedRoute({ children, adminOnly = false, safetyOrAdminOnly = false }) {
   const { user, loading, isAdmin, canViewAudits } = useAuth();
@@ -139,11 +140,15 @@ export default function App() {
               }
             >
             <Routes>
-              {/* Public Remote Signing, Worker QR Passport, Vendor Portal & Public SDS Binder */}
+              {/* Public Remote Signing, Worker QR Passport, Vendor Portal, Public SDS Binder & Legal/Privacy Policies */}
               <Route path="/sign-remote/:token" element={<RemoteSign />} />
               <Route path="/passport/:token" element={<PublicPassport />} />
               <Route path="/vendor-portal/:token" element={<VendorPortal />} />
               <Route path="/sds-binder/:companyId" element={<SdsBinder publicMode />} />
+              <Route path="/legal" element={<LegalPolicies />} />
+              <Route path="/privacy" element={<LegalPolicies defaultPolicyId="privacy-policy" />} />
+              <Route path="/terms" element={<LegalPolicies defaultPolicyId="terms-esignature" />} />
+              <Route path="/security-policy" element={<LegalPolicies defaultPolicyId="information-security" />} />
 
               <Route path="/login" element={!user ? <Login /> : <Navigate to="/" replace />} />
               <Route

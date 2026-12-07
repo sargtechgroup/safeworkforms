@@ -85,18 +85,24 @@ app.use('/api/jhsc', jhscRoutes);
 app.use('/api/worker-compliance', workerComplianceRoutes);
 app.use('/api/journey', journeyRoutes);
 
+// Serve frontend build in production / standalone mode (supports both single-folder deploy/public and monorepo client/dist)
+const candidateStaticDirs = [
+  path.join(__dirname, '../public'),
+  path.join(__dirname, '../../client/dist')
+];
+const clientDist = candidateStaticDirs.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || null;
+
 // Health check endpoint
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     service: 'SafetyDocs API',
+    frontendLoaded: Boolean(clientDist),
     timestamp: new Date().toISOString()
   });
 });
 
-// Serve frontend client dist in production / standalone mode
-const clientDist = path.join(__dirname, '../../client/dist');
-if (fs.existsSync(clientDist)) {
+if (clientDist) {
   app.use(express.static(clientDist));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
