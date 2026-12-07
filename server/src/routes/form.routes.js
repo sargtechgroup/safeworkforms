@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import multer from 'multer';
 import pool from '../db.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
-import { generateSignedSafetyPdf } from '../utils/pdfGenerator.js';
+import { generateSignedSafetyPdf, generateSignedResourcePdf } from '../utils/pdfGenerator.js';
 import { sendSafetyDocumentEmail, sendBatchSafetyDocumentsEmail } from '../utils/mailer.js';
 import { convertPdfToForm, convertWordToForm } from '../utils/formConverter.js';
 import { autoCreateCapasFromSubmission } from './capa.routes.js';
@@ -446,6 +446,67 @@ router.post('/:id/submit', authenticateToken, async (req, res) => {
       } else {
         resolvedParentId = null;
       }
+    }
+
+    // Auto-record sign-offs on any actual JHA / SWP documents reviewed & signed inside this FLHA
+    try {
+      if (Array.isArray(responses)) {
+        const docReviewItems = responses.filter(
+          (r) => (r?.type === 'jha_review' || r?.type === 'swp_review') && r.value
+        );
+        for (const fieldItem of docReviewItems) {
+          let entries = [];
+          try {
+            const p = typeof fieldItem.value === 'string' ? JSON.parse(fieldItem.value) : fieldItem.value;
+            if (Array.isArray(p)) entries = p;
+          } catch {}
+          for (const entry of entries) {
+            if (!entry?.docId || !entry?.signedBy) continue;
+            const [docRows] = await pool.query(
+              'SELECT id, title, file_path FROM documents WHERE id = ? AND company_id = ? LIMIT 1',
+              [entry.docId, companyId]
+            );
+            if (docRows.length === 0) continue;
+            const docRec = docRows[0];
+            const sigData = entry.signatureDataUrl || (allSigners[0]?.signatureData) || null;
+            if (!sigData) continue;
+
+            let docSignedPdf = null;
+            try {
+              docSignedPdf = await generateSignedResourcePdf({
+                docId: docRec.id,
+                docTitle: docRec.title,
+                originalFilePath: docRec.file_path,
+                companyName: compInfo.name || 'Maxx North America Services',
+                divisionName: chosenDivisionName,
+                jobLabel: jobNumber ? `Job #${jobNumber}` : null,
+                signerName: entry.signedBy,
+                signatureDataUrl: sigData,
+                notes: `Reviewed & signed as part of ${form.title}${jobNumber ? ` (Job #${jobNumber})` : ''}`
+              });
+            } catch (docPdfErr) {
+              console.warn('Could not stamp linked JHA/SWP PDF:', docPdfErr.message);
+            }
+
+            await pool.query(
+              `INSERT INTO document_signoffs (company_id, document_id, user_id, job_id, signer_name, signature_data, notes, photos_json, pdf_path)
+               VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?)`,
+              [
+                companyId,
+                docRec.id,
+                req.user.id,
+                resolvedJobId || null,
+                entry.signedBy,
+                sigData,
+                `Reviewed & signed as part of ${form.title}${jobNumber ? ` (Job #${jobNumber})` : ''}`,
+                docSignedPdf
+              ]
+            );
+          }
+        }
+      }
+    } catch (docSignErr) {
+      console.warn('Non-fatal error recording linked JHA/SWP document sign-offs:', docSignErr.message);
     }
 
     // Save or finalize form submission (if resuming an in_progress draft, promote it to signed)

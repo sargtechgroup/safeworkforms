@@ -4,6 +4,7 @@ import { authenticateToken } from '../middleware/auth.js';
 import { ensureTrainingTables } from './training.routes.js';
 import { ensureCertificationsTable } from './certification.routes.js';
 import { logActivity } from '../utils/activityLogger.js';
+import { sendEnterpriseEmail } from '../utils/emailService.js';
 
 const router = express.Router();
 
@@ -479,6 +480,30 @@ router.post('/report', authenticateToken, async (req, res) => {
         ]
       );
       sentIds.push(resInsert.insertId);
+
+      // Also dispatch email notification if SMTP is configured
+      if (w.email) {
+        sendEnterpriseEmail({
+          to: w.email,
+          subject: `Safety Compliance Report: ${w.complianceScore ?? 100}% (${w.compliantCount}/${w.requiredCount} Compliant)`,
+          html: `
+            <div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;">
+              <h2 style="margin-bottom:6px;">Employee Safety Compliance Report</h2>
+              <p>Hello ${w.name},</p>
+              <p>${String(message || '').trim() || defaultMsg}</p>
+              <p><strong>Compliance Score:</strong> ${w.complianceScore ?? 100}% (${w.compliantCount}/${w.requiredCount} items compliant)</p>
+              ${
+                missingItems.length > 0
+                  ? `<p><strong>Outstanding Required Items:</strong></p><ul>${missingItems
+                      .map((m) => `<li>${m.title} (${m.status})</li>`)
+                      .join('')}</ul>`
+                  : ''
+              }
+              <p style="font-size:12px;color:#475569;">Please log in to SafetyDocs and open People -&gt; Worker Compliance to complete outstanding items and acknowledge this report.</p>
+            </div>
+          `
+        }).catch(() => {});
+      }
     }
 
     await logActivity(req, {

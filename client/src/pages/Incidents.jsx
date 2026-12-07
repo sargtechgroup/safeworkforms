@@ -9,8 +9,11 @@ import {
   Loader2,
   User,
   Calendar,
-  MapPin
+  MapPin,
+  Map as MapIcon,
+  Save
 } from 'lucide-react';
+import IncidentMapDiagram from '../components/IncidentMapDiagram';
 
 const INCIDENT_TYPES = ['Near Miss', 'Injury', 'Property Damage', 'Environmental Spill', 'Vehicle Incident'];
 const BODY_PARTS = [
@@ -33,6 +36,12 @@ export default function Incidents({ activeDivision }) {
 
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showMapInCreate, setShowMapInCreate] = useState(false);
+  const [mapModalIncident, setMapModalIncident] = useState(null);
+  const [editMapDiagram, setEditMapDiagram] = useState(null);
+  const [editGps, setEditGps] = useState({ gpsLat: null, gpsLng: null });
+  const [savingMap, setSavingMap] = useState(false);
+
   const [form, setForm] = useState({
     incidentType: 'Near Miss',
     severity: 'medium',
@@ -48,6 +57,9 @@ export default function Incidents({ activeDivision }) {
     witnessesText: '',
     fiveWhys: ['', '', '', '', ''],
     rootCause: '',
+    gpsLat: null,
+    gpsLng: null,
+    mapDiagram: null,
     createCapa: true
   });
 
@@ -109,6 +121,7 @@ export default function Incidents({ activeDivision }) {
       });
       if (res.ok) {
         setShowModal(false);
+        setShowMapInCreate(false);
         setForm({
           incidentType: 'Near Miss',
           severity: 'medium',
@@ -124,6 +137,9 @@ export default function Incidents({ activeDivision }) {
           witnessesText: '',
           fiveWhys: ['', '', '', '', ''],
           rootCause: '',
+          gpsLat: null,
+          gpsLng: null,
+          mapDiagram: null,
           createCapa: true
         });
         await loadData();
@@ -221,8 +237,11 @@ export default function Incidents({ activeDivision }) {
           incidents.map((inc) => {
             let bodyParts = [];
             let fiveWhys = [];
+            let mapDiagram = null;
             try { bodyParts = JSON.parse(inc.body_parts_json || '[]'); } catch {}
             try { fiveWhys = JSON.parse(inc.five_whys_json || '[]').filter(Boolean); } catch {}
+            try { mapDiagram = inc.map_diagram_json ? JSON.parse(inc.map_diagram_json) : null; } catch {}
+            const shapeCount = Array.isArray(mapDiagram?.shapes) ? mapDiagram.shapes.length : 0;
 
             return (
               <div key={inc.id} className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-2.5">
@@ -247,15 +266,39 @@ export default function Incidents({ activeDivision }) {
                     </div>
                     <h3 className="text-sm font-bold text-slate-900">{inc.title}</h3>
                   </div>
-                  {canViewAudits && inc.status !== 'closed' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
-                      onClick={() => handleCloseIncident(inc.id)}
-                      className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      type="button"
+                      onClick={() => {
+                        setMapModalIncident(inc);
+                        setEditMapDiagram(mapDiagram);
+                        setEditGps({ gpsLat: inc.gps_lat || null, gpsLng: inc.gps_lng || null });
+                      }}
+                      className={`px-2.5 py-1 rounded text-xs font-bold inline-flex items-center gap-1 cursor-pointer border ${
+                        shapeCount > 0 || inc.gps_lat
+                          ? 'bg-blue-50 border-blue-300 text-blue-800 hover:bg-blue-100'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                      }`}
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Close Investigation</span>
+                      <MapIcon className="w-3.5 h-3.5" />
+                      <span>
+                        {shapeCount > 0
+                          ? `Map Diagram (${shapeCount})`
+                          : inc.gps_lat
+                            ? 'View / Draw Map'
+                            : 'Add Map Diagram'}
+                      </span>
                     </button>
-                  )}
+                    {canViewAudits && inc.status !== 'closed' && (
+                      <button
+                        onClick={() => handleCloseIncident(inc.id)}
+                        className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Close Investigation</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {inc.description && <p className="text-xs text-slate-600">{inc.description}</p>}
@@ -264,6 +307,11 @@ export default function Incidents({ activeDivision }) {
                   <span className="inline-flex items-center gap-1"><Calendar className="w-3 h-3" /> {new Date(inc.incident_date).toLocaleString()}</span>
                   <span className="inline-flex items-center gap-1"><User className="w-3 h-3" /> {inc.reported_by_name}</span>
                   {inc.location && <span className="inline-flex items-center gap-1"><MapPin className="w-3 h-3" /> {inc.location}</span>}
+                  {inc.gps_lat && inc.gps_lng && (
+                    <span className="font-mono text-blue-700 font-semibold">
+                      GPS: {Number(inc.gps_lat).toFixed(5)}, {Number(inc.gps_lng).toFixed(5)}
+                    </span>
+                  )}
                   {bodyParts.length > 0 && <span className="text-rose-700 font-semibold">Affected: {bodyParts.join(', ')}</span>}
                 </div>
 
@@ -288,7 +336,7 @@ export default function Incidents({ activeDivision }) {
       {/* Report Incident & 5-Whys Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Report Incident / Near Miss &amp; 5-Whys Investigation</h3>
               <button onClick={() => setShowModal(false)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
@@ -299,7 +347,15 @@ export default function Incidents({ activeDivision }) {
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Type</label>
-                  <select value={form.incidentType} onChange={(e) => setForm({ ...form, incidentType: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded text-xs bg-white">
+                  <select
+                    value={form.incidentType}
+                    onChange={(e) => {
+                      const nextType = e.target.value;
+                      setForm({ ...form, incidentType: nextType });
+                      if (nextType === 'Vehicle Incident') setShowMapInCreate(true);
+                    }}
+                    className="w-full px-3 py-2 border border-slate-200 rounded text-xs bg-white"
+                  >
                     {INCIDENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
@@ -340,6 +396,40 @@ export default function Incidents({ activeDivision }) {
               <div>
                 <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">What Happened</label>
                 <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded text-xs" />
+              </div>
+
+              {/* Interactive Leaflet Scene / Vehicle Map Diagram */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase text-slate-700 inline-flex items-center gap-1.5">
+                    <MapIcon className="w-3.5 h-3.5 text-blue-600" />
+                    Incident Scene &amp; Vehicle Map Diagram (Street / Satellite + GPS + Drawing)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowMapInCreate((v) => !v)}
+                    className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    {showMapInCreate ? 'Hide Map Diagram' : 'Open Map Diagram Tool'}
+                  </button>
+                </div>
+                {showMapInCreate && (
+                  <IncidentMapDiagram
+                    value={form.mapDiagram}
+                    gpsLat={form.gpsLat}
+                    gpsLng={form.gpsLng}
+                    onChange={(diagram) => setForm((prev) => ({ ...prev, mapDiagram: diagram }))}
+                    onGpsChange={({ gpsLat, gpsLng, address }) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        gpsLat,
+                        gpsLng,
+                        location: prev.location || address || `${gpsLat}, ${gpsLng}`
+                      }))
+                    }
+                    heightClass="h-80"
+                  />
+                )}
               </div>
 
               {/* Recordability Flags + Interactive Body-Part Injury Diagram */}
@@ -439,6 +529,84 @@ export default function Incidents({ activeDivision }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Existing Incident Map Diagram Viewer / Editor Modal */}
+      {mapModalIncident && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Incident Scene Map Diagram &mdash; {mapModalIncident.title}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Use Street or Satellite view, capture GPS location, and draw vehicle paths, impact zones, circles, and labelled pins.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMapModalIncident(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto">
+              <IncidentMapDiagram
+                key={mapModalIncident.id}
+                value={editMapDiagram}
+                gpsLat={editGps.gpsLat}
+                gpsLng={editGps.gpsLng}
+                onChange={(diagram) => setEditMapDiagram(diagram)}
+                onGpsChange={({ gpsLat, gpsLng }) => setEditGps({ gpsLat, gpsLng })}
+                heightClass="h-[440px]"
+              />
+            </div>
+            <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500">
+                All lines, polygons, circles, pins, and GPS coordinates are saved directly to Incident #{mapModalIncident.id}.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMapModalIncident(null)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-white cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={savingMap}
+                  onClick={async () => {
+                    setSavingMap(true);
+                    try {
+                      const res = await fetch(`/api/incidents/${mapModalIncident.id}`, {
+                        method: 'PATCH',
+                        headers: { ...headers, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          gpsLat: editGps.gpsLat,
+                          gpsLng: editGps.gpsLng,
+                          mapDiagram: editMapDiagram
+                        })
+                      });
+                      if (res.ok) {
+                        setMapModalIncident(null);
+                        await loadData();
+                      }
+                    } finally {
+                      setSavingMap(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingMap ? 'Saving...' : 'Save Map Diagram to Incident File'}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

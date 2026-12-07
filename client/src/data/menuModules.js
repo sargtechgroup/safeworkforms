@@ -26,6 +26,7 @@ export const CONFIGURABLE_MODULE_GROUPS = [
       { key: '/actions', label: 'CAPA / Actions', description: 'Corrective and preventive action tracking with photo close-out.' },
       { key: '/permits', label: 'Permits & LOTO', description: 'Hot Work, Confined Space, Ground Disturbance, and LOTO permits.' },
       { key: '/site-muster', label: 'Site Check-In & Muster', description: 'Live site check-in roster and emergency muster headcount.' },
+      { key: '/journey', label: 'Journey & Lone Worker', description: 'Remote travel plans, timed check-ins, GPS tracking, and SOS alerts.' },
       { key: '/equipment', label: 'Equipment & QR', description: 'Fleet/tool registry, QR stickers, and pre-use inspection forms.' },
       { key: '/jobs', label: 'Job Sites', description: 'Active projects, client job numbers, and site compliance health.' }
     ]
@@ -74,7 +75,7 @@ export const MODULE_PRESETS = [
     label: 'Oil & Gas / COR Compliance',
     keys: [
       '/forms', '/resources', '/sds', '/history', '/schedules',
-      '/incidents', '/actions', '/permits', '/site-muster', '/equipment', '/jobs',
+      '/incidents', '/actions', '/permits', '/site-muster', '/journey', '/equipment', '/jobs',
       '/profile', '/worker-compliance', '/training', '/divisions', '/certifications',
       '/jhsc', '/vendors', '/audits', '/metrics'
     ]

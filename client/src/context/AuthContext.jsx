@@ -69,17 +69,18 @@ export const AuthProvider = ({ children }) => {
     }
   }, [token]);
 
-  const login = async (email, password) => {
+  const login = async (email, password, mfaCode = '') => {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ email, password, ...(mfaCode ? { mfaCode } : {}) })
     });
 
     const data = await res.json();
     if (!res.ok) {
       const err = new Error(data.error || 'Login failed');
       err.code = data.code || null;
+      err.mfaRequired = Boolean(data.mfaRequired);
       throw err;
     }
 

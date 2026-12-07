@@ -71,6 +71,7 @@ export default function FormFill({ activeDivision }) {
   // Multi-signatures state
   const [signatures, setSignatures] = useState([]);
   const [photos, setPhotos] = useState([]);
+  const [vendors, setVendors] = useState([]);
 
   // Modals
   const [selectModal, setSelectModal] = useState(null);
@@ -93,13 +94,18 @@ export default function FormFill({ activeDivision }) {
   useEffect(() => {
     async function loadFormData() {
       try {
-        const [formRes, jobsRes, compRes, workersRes, divsRes] = await Promise.all([
+        const [formRes, jobsRes, compRes, workersRes, divsRes, vendorsRes] = await Promise.all([
           fetch(`/api/forms/${id}`, { headers }),
           fetch('/api/jobs', { headers }),
           fetch('/api/company', { headers }),
           fetch('/api/auth/workers', { headers }),
-          fetch('/api/divisions', { headers })
+          fetch('/api/divisions', { headers }),
+          fetch('/api/vendors', { headers })
         ]);
+        if (vendorsRes.ok) {
+          const vData = await vendorsRes.json();
+          setVendors(Array.isArray(vData) ? vData : vData?.vendors || []);
+        }
 
         let loadedForm = null;
         let loadedFields = [];
@@ -1076,7 +1082,7 @@ export default function FormFill({ activeDivision }) {
                 className="inline-flex items-center space-x-1 px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-300 rounded text-xs font-bold cursor-pointer transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Add Signer</span>
+                <span>{signatures.length > 0 ? 'Add Another Signature' : 'Add Signature'}</span>
               </button>
             </div>
           </div>
@@ -1094,7 +1100,11 @@ export default function FormFill({ activeDivision }) {
                     <div className="flex items-center space-x-1.5">
                       <span className="text-xs font-bold text-slate-900 truncate">{sig.signerName}</span>
                       <span className="text-[10px] font-semibold uppercase px-1.5 py-0.2 bg-white border border-slate-200 rounded text-slate-600">
-                        {sig.signerType === 'subcontractor' ? `Sub: ${sig.subcontractorCompany || 'External'}` : sig.signerType}
+                        {sig.signerType === 'subcontractor'
+                          ? `Sub: ${sig.subcontractorCompany || 'External'}`
+                          : sig.signerType === 'client' && sig.subcontractorCompany
+                            ? `Client: ${sig.subcontractorCompany}`
+                            : sig.signerType}
                       </span>
                     </div>
                     <img src={sig.signatureData} alt="Sig" className="h-8 object-contain bg-white px-2 py-0.5 rounded border border-slate-200" />
@@ -1339,17 +1349,20 @@ export default function FormFill({ activeDivision }) {
         </div>
       )}
 
-      {/* Signature Modal with searchable workers & subcontractor support */}
+      {/* Signature Modal with Company Workers, Client Listings & Sub-Contractors */}
       <SignatureModal
         isOpen={signatureModalOpen}
         onClose={() => setSignatureModalOpen(false)}
-        onSave={(sigData) => {
+        onSave={(sigData, opts) => {
           handleAddSignature(sigData);
-          setSignatureModalOpen(false);
+          if (!opts?.keepOpen) setSignatureModalOpen(false);
         }}
         workers={workers}
-        signerName={user ? `${user.firstName} ${user.lastName}` : ''}
-        title="Add Worker / Sub-Contractor Signature"
+        clients={Array.from(new Set(jobs.map((j) => j.client_name).filter(Boolean)))}
+        vendors={vendors}
+        allowAddAnother={true}
+        signerName={signatures.length === 0 && user ? `${user.firstName} ${user.lastName}` : ''}
+        title="Add Company, Client, or Sub-Contractor Signature"
       />
     </div>
   );

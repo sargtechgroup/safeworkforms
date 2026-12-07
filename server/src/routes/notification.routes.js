@@ -8,6 +8,7 @@ import { ensurePermitsTable } from './permit.routes.js';
 import { ensureVendorTables } from './vendor.routes.js';
 import { ensureTrainingTables } from './training.routes.js';
 import { ensureWorkerComplianceTables } from './workerCompliance.routes.js';
+import { ensureJourneyTable } from './journey.routes.js';
 
 const router = express.Router();
 
@@ -21,7 +22,8 @@ router.get('/', authenticateToken, async (req, res) => {
       ensurePermitsTable(),
       ensureVendorTables(),
       ensureTrainingTables(),
-      ensureWorkerComplianceTables()
+      ensureWorkerComplianceTables(),
+      ensureJourneyTable()
     ]);
 
     const companyId = req.user.companyId || 1;
@@ -162,6 +164,27 @@ router.get('/', authenticateToken, async (req, res) => {
         title: `New Safety Compliance Report (${r.compliance_score}%)`,
         subtitle: `${r.compliant_count}/${r.required_count} required trainings compliant — review & acknowledge`,
         link: '/worker-compliance'
+      });
+    }
+
+    // 8. Overdue Journey / Lone Worker Check-Ins & Active SOS Panic Alerts
+    const [journeyAlerts] = await pool.query(
+      `SELECT COUNT(*) AS cnt, SUM(CASE WHEN status = 'sos' THEN 1 ELSE 0 END) AS sos_cnt
+       FROM journey_plans
+       WHERE company_id = ?
+         AND (status = 'sos' OR (status = 'active' AND next_checkin_due < NOW()))`,
+      [companyId]
+    );
+    if (Number(journeyAlerts[0]?.cnt) > 0) {
+      const hasSos = Number(journeyAlerts[0]?.sos_cnt) > 0;
+      alerts.push({
+        id: 'journey-overdue-sos',
+        severity: 'critical',
+        title: hasSos
+          ? `EMERGENCY SOS: ${journeyAlerts[0].sos_cnt} Active Lone Worker Alert(s)`
+          : `${journeyAlerts[0].cnt} Overdue Journey / Lone Worker Check-In(s)`,
+        subtitle: 'Open Journey Management immediately to verify worker safety & GPS',
+        link: '/journey'
       });
     }
 

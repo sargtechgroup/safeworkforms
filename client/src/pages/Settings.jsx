@@ -37,6 +37,82 @@ export default function Settings() {
   const [modulesSaving, setModulesSaving] = useState(false);
   const [modulesMsg, setModulesMsg] = useState('');
 
+  // Enterprise Security: TOTP MFA, Email Alerts & Session Revocation
+  const [mfaEnabled, setMfaEnabled] = useState(false);
+  const [mfaSetupData, setMfaSetupData] = useState(null);
+  const [mfaVerifyCode, setMfaVerifyCode] = useState('');
+  const [securityMsg, setSecurityMsg] = useState('');
+  const [emailStatus, setEmailStatus] = useState({ configured: false, host: null, from: null });
+  const [emailBusy, setEmailBusy] = useState(false);
+
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/auth/mfa/status', { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) setMfaEnabled(Boolean(d.mfaEnabled)); })
+      .catch(() => {});
+    fetch('/api/company/email-status', { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) setEmailStatus(d); })
+      .catch(() => {});
+  }, [token]);
+
+  const handleStartMfaSetup = async () => {
+    setSecurityMsg('');
+    const res = await fetch('/api/auth/mfa/setup', { method: 'POST', headers });
+    const data = await res.json();
+    if (res.ok) setMfaSetupData(data);
+    else setSecurityMsg('Error: ' + (data.error || 'Failed to start MFA setup'));
+  };
+
+  const handleVerifyMfa = async (e) => {
+    e.preventDefault();
+    setSecurityMsg('');
+    const res = await fetch('/api/auth/mfa/verify', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ code: mfaVerifyCode })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setMfaEnabled(true);
+      setMfaSetupData(null);
+      setMfaVerifyCode('');
+      setSecurityMsg('Authenticator MFA is now active on your account.');
+    } else {
+      setSecurityMsg('Error: ' + (data.error || 'Invalid MFA code'));
+    }
+  };
+
+  const handleDisableMfa = async () => {
+    if (!window.confirm('Disable Authenticator MFA on your account?')) return;
+    const res = await fetch('/api/auth/mfa/disable', { method: 'POST', headers, body: JSON.stringify({}) });
+    if (res.ok) {
+      setMfaEnabled(false);
+      setMfaSetupData(null);
+      setSecurityMsg('MFA disabled on your account.');
+    }
+  };
+
+  const handleRevokeUserSessions = async (u) => {
+    if (!window.confirm(`Force-logout all active devices for ${u.first_name} ${u.last_name}?`)) return;
+    const res = await fetch(`/api/auth/users/${u.id}/revoke-sessions`, { method: 'POST', headers });
+    const data = await res.json();
+    setSecurityMsg(res.ok ? `All sessions revoked for ${u.first_name} ${u.last_name}.` : 'Error: ' + (data.error || 'Failed'));
+  };
+
+  const handleTestEmail = async (endpoint) => {
+    setEmailBusy(true);
+    setSecurityMsg('');
+    try {
+      const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({}) });
+      const data = await res.json();
+      setSecurityMsg(res.ok ? data.message : 'Error: ' + (data.error || 'Email failed'));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
   useEffect(() => {
     setSelectedModules(Array.isArray(enabledModules) ? enabledModules : ALL_MODULE_KEYS);
   }, [enabledModules]);
@@ -440,6 +516,17 @@ export default function Settings() {
         >
           <Database className="w-4 h-4" />
           <span>Aimsio & Job Sync API</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('security')}
+          className={`py-3 border-b-2 transition cursor-pointer flex items-center gap-1.5 ${activeTab === 'security'
+              ? 'border-orange-500 text-slate-900 font-bold'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+        >
+          <Shield className="w-4 h-4" />
+          <span>Security, MFA &amp; Alerts</span>
         </button>
       </div>
 
@@ -1173,6 +1260,169 @@ export default function Settings() {
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {/* Tab: Security, TOTP MFA, Session Revocation & Enterprise Email Alerting */}
+        {activeTab === 'security' && (
+          <div className="max-w-4xl space-y-6">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Enterprise Security, Authenticator MFA &amp; Automated Email Alerting
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Enroll TOTP 2-Factor Authentication, force-logout lost devices, and verify SMTP alerting for critical incidents and compliance reports.
+              </p>
+            </div>
+
+            {securityMsg && (
+              <div
+                className={`px-3.5 py-2.5 rounded-lg text-xs font-medium border ${
+                  securityMsg.startsWith('Error')
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                {securityMsg}
+              </div>
+            )}
+
+            {/* 1. Authenticator App MFA Card */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                    Authenticator App MFA (Google / Microsoft Authenticator)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Status:{' '}
+                    <strong className={mfaEnabled ? 'text-emerald-700' : 'text-amber-700'}>
+                      {mfaEnabled ? 'Enabled & Protected' : 'Not Enrolled'}
+                    </strong>
+                  </p>
+                </div>
+                {mfaEnabled ? (
+                  <button
+                    type="button"
+                    onClick={handleDisableMfa}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer"
+                  >
+                    Disable MFA
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleStartMfaSetup}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 cursor-pointer"
+                  >
+                    Enroll Authenticator MFA
+                  </button>
+                )}
+              </div>
+
+              {mfaSetupData && !mfaEnabled && (
+                <div className="mt-3 p-4 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                  <div className="flex flex-col items-center">
+                    <img
+                      src={mfaSetupData.qrUrl}
+                      alt="MFA QR Code"
+                      className="w-40 h-40 rounded border border-slate-300 bg-white p-1"
+                    />
+                    <span className="mt-2 text-[11px] font-mono text-slate-600 select-all">
+                      Secret: {mfaSetupData.secret}
+                    </span>
+                  </div>
+                  <form onSubmit={handleVerifyMfa} className="space-y-3">
+                    <p className="text-xs text-slate-700">
+                      1. Scan this QR code with Google Authenticator or Microsoft Authenticator.<br />
+                      2. Enter the 6-digit code below to activate MFA.
+                    </p>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={mfaVerifyCode}
+                      onChange={(e) => setMfaVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter 6-digit code"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-center text-sm tracking-widest"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs cursor-pointer"
+                    >
+                      Verify &amp; Activate MFA
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+
+            {/* 2. Enterprise Email Alerting (Admin Only) */}
+            {isAdmin && (
+              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                      Transactional Email Alerting (SMTP / SendGrid / SES)
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {emailStatus.configured
+                        ? `Connected to ${emailStatus.host} (From: ${emailStatus.from}). Automatic emails active for Critical/WCB Incidents & Worker Compliance Reports.`
+                        : 'SMTP not configured yet. Add SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and SMTP_FROM to server/.env to enable automated emails.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={emailBusy}
+                      onClick={() => handleTestEmail('/api/company/test-email')}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      Send Test Email
+                    </button>
+                    <button
+                      type="button"
+                      disabled={emailBusy}
+                      onClick={() => handleTestEmail('/api/company/send-expiry-digest')}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      Email Expiring Certs Digest
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 3. Active Device Session Revocation (Admin Force-Logout) */}
+            {isAdmin && (
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                <div className="px-5 py-3 bg-slate-50 border-b border-slate-200">
+                  <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                    Force-Logout Active Sessions (Lost Tablet / Immediate Offboarding)
+                  </h3>
+                </div>
+                <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                  {users.map((u) => (
+                    <div key={u.id} className="px-5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div>
+                        <span className="font-semibold text-slate-900">
+                          {u.first_name} {u.last_name}
+                        </span>
+                        <span className="text-slate-500 ml-2">{u.email}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeUserSessions(u)}
+                        className="px-2.5 py-1 rounded border border-red-200 text-red-700 hover:bg-red-50 font-semibold text-[11px] cursor-pointer"
+                      >
+                        Force Logout All Devices
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

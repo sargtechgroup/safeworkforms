@@ -27,6 +27,7 @@ import notificationRoutes from './routes/notification.routes.js';
 import trainingRoutes from './routes/training.routes.js';
 import jhscRoutes from './routes/jhsc.routes.js';
 import workerComplianceRoutes from './routes/workerCompliance.routes.js';
+import journeyRoutes from './routes/journey.routes.js';
 import { securityHeaders, authRateLimiter, apiRateLimiter } from './middleware/security.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -82,6 +83,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/training', trainingRoutes);
 app.use('/api/jhsc', jhscRoutes);
 app.use('/api/worker-compliance', workerComplianceRoutes);
+app.use('/api/journey', journeyRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

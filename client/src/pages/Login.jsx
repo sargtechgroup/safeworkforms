@@ -7,6 +7,8 @@ export default function Login() {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [error, setError] = useState('');
   const [noProfilePrompt, setNoProfilePrompt] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -26,9 +28,12 @@ export default function Login() {
     setNoProfilePrompt(false);
     setSubmitting(true);
     try {
-      await login(email, password);
+      await login(email, password, mfaCode);
     } catch (err) {
       setError(err.message);
+      if (err.mfaRequired) {
+        setMfaRequired(true);
+      }
       if (err.code === 'NO_PROFILE') {
         setNoProfilePrompt(true);
       }
@@ -144,6 +149,25 @@ export default function Login() {
                     />
                   </div>
                 </div>
+
+                {mfaRequired && (
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-1.5">
+                    <label className="block text-xs font-bold text-amber-900 uppercase tracking-wider">
+                      Authenticator 6-Digit MFA Code
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="000000"
+                      autoFocus
+                      required
+                      className="w-full px-3.5 py-2 bg-white border border-amber-300 rounded-lg text-slate-900 font-mono text-center text-base tracking-widest focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                )}
 
                 <button
                   type="submit"

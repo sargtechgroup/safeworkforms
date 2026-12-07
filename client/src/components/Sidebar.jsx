@@ -25,7 +25,8 @@ import {
   FlaskConical,
   Building2,
   GraduationCap,
-  BookOpen
+  BookOpen,
+  Navigation
 } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 
@@ -67,6 +68,7 @@ export default function Sidebar() {
           { to: '/actions', label: 'CAPA / Actions', icon: ShieldAlert },
           { to: '/permits', label: 'Permits & LOTO', icon: Flame },
           { to: '/site-muster', label: 'Site Check-In & Muster', icon: Siren },
+          { to: '/journey', label: 'Journey & Lone Worker', icon: Navigation },
           { to: '/equipment', label: 'Equipment & QR', icon: Wrench },
           { to: '/jobs', label: 'Job Sites', icon: Briefcase }
         ]

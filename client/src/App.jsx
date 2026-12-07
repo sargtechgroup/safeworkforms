@@ -1,45 +1,48 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/useAuth';
 import TopHeader from './components/TopHeader';
 import Sidebar from './components/Sidebar';
 import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Divisions from './pages/Divisions';
-import FormsList from './pages/FormsList';
-import FormFill from './pages/FormFill';
-import FormBuilder from './pages/FormBuilder';
-import JobsList from './pages/JobsList';
-import JobDetail from './pages/JobDetail';
-import Resources from './pages/Resources';
-import ResourceDetail from './pages/ResourceDetail';
-import Audits from './pages/Audits';
-import Metrics from './pages/Metrics';
-import History from './pages/History';
-import Settings from './pages/Settings';
-import RemoteSign from './pages/RemoteSign';
-import CorrectiveActions from './pages/CorrectiveActions';
-import Certifications from './pages/Certifications';
-import Equipment from './pages/Equipment';
-import Schedules from './pages/Schedules';
-import EnterpriseHub from './pages/EnterpriseHub';
-import WorkerProfile from './pages/WorkerProfile';
-import PublicPassport from './pages/PublicPassport';
-import Incidents from './pages/Incidents';
-import Permits from './pages/Permits';
-import SiteMuster from './pages/SiteMuster';
-import SdsBinder from './pages/SdsBinder';
-import Vendors from './pages/Vendors';
-import VendorPortal from './pages/VendorPortal';
-import Training from './pages/Training';
-import HelpDocs from './pages/HelpDocs';
-import JhscDrills from './pages/JhscDrills';
-import WorkerCompliance from './pages/WorkerCompliance';
 import OfflineSyncBanner from './components/OfflineSyncBanner';
 import ProfileSetupModal from './components/ProfileSetupModal';
 import IdleSessionGuard from './components/IdleSessionGuard';
 import SafetyAndrew from './components/SafetyAndrew';
 import { Loader2 } from 'lucide-react';
+
+// Code-split route pages for fast mobile / field LTE loading
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Divisions = lazy(() => import('./pages/Divisions'));
+const FormsList = lazy(() => import('./pages/FormsList'));
+const FormFill = lazy(() => import('./pages/FormFill'));
+const FormBuilder = lazy(() => import('./pages/FormBuilder'));
+const JobsList = lazy(() => import('./pages/JobsList'));
+const JobDetail = lazy(() => import('./pages/JobDetail'));
+const Resources = lazy(() => import('./pages/Resources'));
+const ResourceDetail = lazy(() => import('./pages/ResourceDetail'));
+const Audits = lazy(() => import('./pages/Audits'));
+const Metrics = lazy(() => import('./pages/Metrics'));
+const History = lazy(() => import('./pages/History'));
+const Settings = lazy(() => import('./pages/Settings'));
+const RemoteSign = lazy(() => import('./pages/RemoteSign'));
+const CorrectiveActions = lazy(() => import('./pages/CorrectiveActions'));
+const Certifications = lazy(() => import('./pages/Certifications'));
+const Equipment = lazy(() => import('./pages/Equipment'));
+const Schedules = lazy(() => import('./pages/Schedules'));
+const EnterpriseHub = lazy(() => import('./pages/EnterpriseHub'));
+const WorkerProfile = lazy(() => import('./pages/WorkerProfile'));
+const PublicPassport = lazy(() => import('./pages/PublicPassport'));
+const Incidents = lazy(() => import('./pages/Incidents'));
+const Permits = lazy(() => import('./pages/Permits'));
+const SiteMuster = lazy(() => import('./pages/SiteMuster'));
+const SdsBinder = lazy(() => import('./pages/SdsBinder'));
+const Vendors = lazy(() => import('./pages/Vendors'));
+const VendorPortal = lazy(() => import('./pages/VendorPortal'));
+const Training = lazy(() => import('./pages/Training'));
+const HelpDocs = lazy(() => import('./pages/HelpDocs'));
+const JhscDrills = lazy(() => import('./pages/JhscDrills'));
+const WorkerCompliance = lazy(() => import('./pages/WorkerCompliance'));
+const JourneyManagement = lazy(() => import('./pages/JourneyManagement'));
 
 function ProtectedRoute({ children, adminOnly = false, safetyOrAdminOnly = false }) {
   const { user, loading, isAdmin, canViewAudits } = useAuth();
@@ -128,6 +131,13 @@ export default function App() {
 
         <main className="flex-1 min-w-0 bg-white overflow-y-auto overflow-x-hidden pb-16 md:pb-0">
           <div className="h-full">
+            <Suspense
+              fallback={
+                <div className="h-full min-h-[50vh] flex items-center justify-center text-slate-500">
+                  <Loader2 className="w-7 h-7 animate-spin text-amber-500" />
+                </div>
+              }
+            >
             <Routes>
               {/* Public Remote Signing, Worker QR Passport, Vendor Portal & Public SDS Binder */}
               <Route path="/sign-remote/:token" element={<RemoteSign />} />
@@ -337,6 +347,14 @@ export default function App() {
                 }
               />
               <Route
+                path="/journey"
+                element={
+                  <ProtectedRoute>
+                    <JourneyManagement activeDivision={activeDivision} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/history"
                 element={
                   <ProtectedRoute>
@@ -381,6 +399,7 @@ export default function App() {
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </Suspense>
           </div>
         </main>
       </div>

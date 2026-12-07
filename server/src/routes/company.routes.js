@@ -2,6 +2,7 @@ import express from 'express';
 import pool from '../db.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { logActivity } from '../utils/activityLogger.js';
+import { sendEnterpriseEmail, isEmailConfigured } from '../utils/emailService.js';
 
 const router = express.Router();
 
@@ -123,6 +124,71 @@ router.put('/', authenticateToken, requireAdmin, async (req, res) => {
     );
 
     res.json({ message: 'Company settings updated successfully', name });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/company/email-status - Check whether SMTP enterprise alerting is configured
+router.get('/email-status', authenticateToken, async (req, res) => {
+  res.json({
+    configured: isEmailConfigured(),
+    host: process.env.SMTP_HOST || null,
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || null
+  });
+});
+
+// POST /api/company/test-email - Send a test enterprise alert email (Admin only)
+router.post('/test-email', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const to = req.body?.to || req.user.email;
+    const result = await sendEnterpriseEmail({
+      to,
+      subject: 'SafetyDocs Enterprise Alerting — SMTP Verification',
+      html: `<p>Your SafetyDocs Enterprise email alerting engine is active and verified as of ${new Date().toLocaleString()}.</p>`
+    });
+    if (!result.sent) {
+      return res.status(400).json({ error: result.reason });
+    }
+    res.json({ success: true, message: `Test email sent to ${to}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/company/send-expiry-digest - Email admins a digest of certs expiring <= 30 days
+router.post('/send-expiry-digest', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const companyId = req.user.companyId || 1;
+    const [expiring] = await pool.query(
+      `SELECT wc.cert_type, wc.expiry_date, CONCAT(u.first_name, ' ', u.last_name) AS worker_name
+       FROM worker_certifications wc
+       LEFT JOIN users u ON wc.user_id = u.id
+       WHERE wc.company_id = ? AND COALESCE(wc.approval_status, 'approved') = 'approved'
+         AND wc.expiry_date IS NOT NULL AND wc.expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+       ORDER BY wc.expiry_date ASC`,
+      [companyId]
+    );
+    const to = req.body?.to || req.user.email;
+    const listHtml =
+      expiring.length === 0
+        ? '<p>No worker certifications are expired or expiring within the next 30 days.</p>'
+        : `<ul>${expiring
+            .map(
+              (c) =>
+                `<li><strong>${c.worker_name || 'Worker'}</strong> — ${c.cert_type} (Expires: ${String(c.expiry_date).slice(0, 10)})</li>`
+            )
+            .join('')}</ul>`;
+
+    const result = await sendEnterpriseEmail({
+      to,
+      subject: `SafetyDocs Expiring Certifications Digest (${expiring.length} items)`,
+      html: `<div style="font-family:Arial,sans-serif;"><h2>Expiring Certifications Digest (&le; 30 Days)</h2>${listHtml}</div>`
+    });
+    if (!result.sent) {
+      return res.status(400).json({ error: result.reason, count: expiring.length });
+    }
+    res.json({ success: true, count: expiring.length, message: `Digest with ${expiring.length} item(s) sent to ${to}` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

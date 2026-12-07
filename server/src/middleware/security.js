@@ -12,7 +12,7 @@ export function securityHeaders(req, res, next) {
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self' data: blob:; img-src 'self' data: blob: https://api.qrserver.com https://i.ytimg.com; media-src 'self' data: blob:; frame-src 'self' data: blob: https://www.youtube.com https://www.youtube-nocookie.com; object-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https: http:; frame-ancestors 'self';"
+    "default-src 'self' data: blob:; img-src 'self' data: blob: https://api.qrserver.com https://i.ytimg.com https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://server.arcgisonline.com https://*.basemaps.cartocdn.com; media-src 'self' data: blob:; frame-src 'self' data: blob: https://www.youtube.com https://www.youtube-nocookie.com; object-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https: http:; frame-ancestors 'self';"
   );
   next();
 }

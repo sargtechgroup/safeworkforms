@@ -3,8 +3,9 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pool from '../db.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateToken, requireAdmin, invalidateUserTokenCache } from '../middleware/auth.js';
 import { logActivity } from '../utils/activityLogger.js';
+import { generateBase32Secret, verifyTotpCode, buildOtpAuthUri } from '../utils/totp.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'safetydocs_jwt_secret_change_in_production_key_2026';
@@ -33,7 +34,10 @@ async function ensureProfileColumns() {
         { name: 'profile_completed', def: 'TINYINT(1) NOT NULL DEFAULT 0' },
         { name: 'passport_token', def: 'VARCHAR(64) NULL UNIQUE' },
         { name: 'failed_login_attempts', def: 'INT NOT NULL DEFAULT 0' },
-        { name: 'locked_until', def: 'DATETIME NULL' }
+        { name: 'locked_until', def: 'DATETIME NULL' },
+        { name: 'mfa_enabled', def: 'TINYINT(1) NOT NULL DEFAULT 0' },
+        { name: 'mfa_secret', def: 'VARCHAR(128) NULL' },
+        { name: 'token_version', def: 'INT NOT NULL DEFAULT 1' }
       ];
       for (const c of cols) {
         const [rows] = await pool.query(
@@ -57,7 +61,7 @@ async function ensureProfileColumns() {
 router.post('/login', async (req, res) => {
   try {
     await ensureProfileColumns();
-    const { email, password } = req.body;
+    const { email, password, mfaCode } = req.body;
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password required' });
     }
@@ -125,6 +129,32 @@ router.post('/login', async (req, res) => {
       await pool.query('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?', [user.id]);
     }
 
+    // SOC 2 CC6.1: Enforce TOTP Authenticator MFA when enabled on the user account
+    if (Number(user.mfa_enabled) === 1 && user.mfa_secret) {
+      if (!mfaCode) {
+        return res.status(401).json({
+          mfaRequired: true,
+          code: 'MFA_REQUIRED',
+          error: 'Enter the 6-digit verification code from your Authenticator app.'
+        });
+      }
+      const validTotp = verifyTotpCode(user.mfa_secret, mfaCode, 1);
+      if (!validTotp) {
+        await logActivity(req, {
+          action: 'LOGIN_MFA_FAILED',
+          entityType: 'auth',
+          entityId: user.id,
+          details: { email: user.email },
+          userOverride: { id: user.id, email: user.email, firstName: user.first_name, lastName: user.last_name, role: user.role, companyId: user.company_id || 1 }
+        });
+        return res.status(401).json({
+          mfaRequired: true,
+          code: 'MFA_INVALID',
+          error: 'Invalid 6-digit Authenticator code. Please try again.'
+        });
+      }
+    }
+
     await logActivity(req, {
       action: 'LOGIN_SUCCESS',
       entityType: 'auth',
@@ -155,7 +185,8 @@ router.post('/login', async (req, res) => {
         companyId,
         firstName: user.first_name,
         lastName: user.last_name,
-        divisions: divisionIds
+        divisions: divisionIds,
+        tv: Number(user.token_version || 1)
       },
       JWT_SECRET,
       { expiresIn: '30d' }
@@ -515,6 +546,98 @@ router.put('/users/:id/divisions', authenticateToken, requireAdmin, async (req, 
     }
 
     res.json({ message: 'Divisions updated successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/auth/mfa/status - Check whether MFA is enabled for current user
+router.get('/mfa/status', authenticateToken, async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    const [rows] = await pool.query('SELECT mfa_enabled FROM users WHERE id = ? LIMIT 1', [req.user.id]);
+    res.json({ mfaEnabled: Number(rows[0]?.mfa_enabled || 0) === 1 });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/auth/mfa/setup - Generate TOTP secret & QR URI for Google / Microsoft Authenticator
+router.post('/mfa/setup', authenticateToken, async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    const secret = generateBase32Secret(20);
+    await pool.query('UPDATE users SET mfa_secret = ? WHERE id = ?', [secret, req.user.id]);
+    const otpauthUrl = buildOtpAuthUri({ secret, email: req.user.email });
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(otpauthUrl)}`;
+    res.json({ secret, otpauthUrl, qrUrl });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/auth/mfa/verify - Confirm 6-digit TOTP code and activate MFA
+router.post('/mfa/verify', authenticateToken, async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    const { code } = req.body || {};
+    const [rows] = await pool.query('SELECT mfa_secret FROM users WHERE id = ? LIMIT 1', [req.user.id]);
+    const secret = rows[0]?.mfa_secret;
+    if (!secret) {
+      return res.status(400).json({ error: 'Start MFA setup first.' });
+    }
+    if (!verifyTotpCode(secret, code, 1)) {
+      return res.status(400).json({ error: 'Invalid 6-digit code. Check your authenticator app and try again.' });
+    }
+    await pool.query('UPDATE users SET mfa_enabled = 1 WHERE id = ?', [req.user.id]);
+    await logActivity(req, {
+      action: 'MFA_ENABLED',
+      entityType: 'auth',
+      entityId: req.user.id,
+      details: { email: req.user.email }
+    });
+    res.json({ success: true, mfaEnabled: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/auth/mfa/disable - Disable MFA for self (or Admin disabling for a user)
+router.post('/mfa/disable', authenticateToken, async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    const targetId = req.user.role === 'admin' && req.body?.userId ? Number(req.body.userId) : req.user.id;
+    await pool.query('UPDATE users SET mfa_enabled = 0, mfa_secret = NULL WHERE id = ?', [targetId]);
+    await logActivity(req, {
+      action: 'MFA_DISABLED',
+      entityType: 'auth',
+      entityId: targetId,
+      details: { disabledBy: req.user.email }
+    });
+    res.json({ success: true, mfaEnabled: false });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/auth/users/:id/revoke-sessions (Admin only - Force Logout all active devices immediately)
+router.post('/users/:id/revoke-sessions', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    await ensureProfileColumns();
+    const userId = Number(req.params.id);
+    const companyId = req.user.companyId || 1;
+    await pool.query(
+      'UPDATE users SET token_version = COALESCE(token_version, 1) + 1 WHERE id = ? AND company_id = ?',
+      [userId, companyId]
+    );
+    invalidateUserTokenCache(userId);
+    await logActivity(req, {
+      action: 'USER_SESSIONS_REVOKED',
+      entityType: 'auth',
+      entityId: userId,
+      details: { revokedBy: req.user.email }
+    });
+    res.json({ success: true, message: 'All active sessions revoked for user.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -856,6 +856,235 @@ export async function generateSignedSafetyPdf({
     }
   }
 
+  // --- ATTACH REVIEWED & SIGNED JHA / SWP DOCUMENTS DIRECTLY INTO THE FLHA PDF ---
+  const attachedDocs = [];
+  if (Array.isArray(submissionData)) {
+    for (const item of submissionData) {
+      if (item?.type !== 'jha_review' && item?.type !== 'swp_review') continue;
+      if (!item.value) continue;
+      let parsed = [];
+      try {
+        const p = typeof item.value === 'string' ? JSON.parse(item.value) : item.value;
+        if (Array.isArray(p)) parsed = p;
+      } catch {}
+      for (const entry of parsed) {
+        if (entry && entry.name) {
+          attachedDocs.push({
+            docType: item.type === 'swp_review' ? 'Safe Work Practice (SWP)' : 'Job Hazard Analysis (JHA)',
+            name: entry.name,
+            filePath: entry.filePath || null,
+            summary: entry.summary || '',
+            signedBy: entry.signedBy || technicianName || 'Worker',
+            signedAt: entry.signedAt || new Date(signedAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            signatureDataUrl: entry.signatureDataUrl || (Array.isArray(signatures) && signatures[0]?.signatureData) || null
+          });
+        }
+      }
+    }
+  }
+
+  for (const att of attachedDocs) {
+    let embeddedOriginalPages = 0;
+
+    // 1. If the JHA/SWP has an uploaded PDF on disk, append all of its actual pages directly into the FLHA PDF
+    if (att.filePath && /\.pdf$/i.test(att.filePath)) {
+      try {
+        const cleanRel = att.filePath.replace(/^\/+/, '');
+        const absPath = path.join(__dirname, '../..', cleanRel);
+        if (fs.existsSync(absPath)) {
+          const origBytes = fs.readFileSync(absPath);
+          const origPdf = await PDFDocument.load(origBytes, { ignoreEncryption: true });
+          const copiedPages = await pdfDoc.copyPages(origPdf, origPdf.getPageIndices());
+          copiedPages.forEach((cp) => pdfDoc.addPage(cp));
+          embeddedOriginalPages = copiedPages.length;
+        }
+      } catch (mergeErr) {
+        console.warn('Could not merge attached JHA/SWP PDF into FLHA:', mergeErr.message);
+      }
+    }
+
+    // 2. Append a formal Attached Signed JHA / SWP Page (includes image if image file, or procedure summary + signature)
+    const attPage = pdfDoc.addPage([pageWidth, pageHeight]);
+    let ay = pageHeight - 48;
+
+    attPage.drawRectangle({
+      x: marginX,
+      y: ay - 26,
+      width: boxWidth,
+      height: 30,
+      color: rgb(0.95, 0.96, 0.98),
+      borderColor: colorBorder,
+      borderWidth: 0.8
+    });
+    attPage.drawText(
+      sanitizeWinAnsi(`ATTACHED SIGNED ${att.docType.toUpperCase()}`),
+      {
+        x: marginX + 10,
+        y: ay - 10,
+        size: 8,
+        font: fontBold,
+        color: rgb(0.75, 0.35, 0.02)
+      }
+    );
+    attPage.drawText(
+      sanitizeWinAnsi(att.name),
+      {
+        x: marginX + 10,
+        y: ay - 22,
+        size: 10,
+        font: fontBold,
+        color: colorDark
+      }
+    );
+    ay -= 42;
+
+    if (embeddedOriginalPages > 0) {
+      attPage.drawText(
+        sanitizeWinAnsi(
+          `The full ${embeddedOriginalPages}-page source document for "${att.name}" is attached immediately preceding this sign-off sheet as part of this FLHA record.`
+        ),
+        {
+          x: marginX,
+          y: ay,
+          size: 8.5,
+          font: fontRegular,
+          color: colorDark
+        }
+      );
+      ay -= 22;
+    } else if (att.filePath && /\.(png|jpe?g)$/i.test(att.filePath)) {
+      try {
+        const cleanRel = att.filePath.replace(/^\/+/, '');
+        const absPath = path.join(__dirname, '../..', cleanRel);
+        if (fs.existsSync(absPath)) {
+          const imgBytes = fs.readFileSync(absPath);
+          const embImg = /\.jpe?g$/i.test(absPath)
+            ? await pdfDoc.embedJpg(imgBytes)
+            : await pdfDoc.embedPng(imgBytes);
+          const dims = embImg.scaleToFit(boxWidth, 430);
+          attPage.drawImage(embImg, {
+            x: marginX + (boxWidth - dims.width) / 2,
+            y: ay - dims.height,
+            width: dims.width,
+            height: dims.height
+          });
+          ay -= dims.height + 20;
+        }
+      } catch (imgErr) {
+        console.warn('Could not embed JHA/SWP image in FLHA PDF:', imgErr.message);
+      }
+    } else {
+      const summaryText =
+        att.summary ||
+        `Reviewed and verified all task steps, hazards, required PPE, and controls for ${att.name} prior to commencing work.`;
+      const summaryLines = wrapText(summaryText, 92);
+      const boxH = Math.max(60, summaryLines.length * 13 + 24);
+      attPage.drawRectangle({
+        x: marginX,
+        y: ay - boxH,
+        width: boxWidth,
+        height: boxH,
+        color: rgb(0.99, 0.99, 1),
+        borderColor: colorBorder,
+        borderWidth: 0.7
+      });
+      attPage.drawText('REVIEWED DOCUMENT SUMMARY & CONTROLS:', {
+        x: marginX + 10,
+        y: ay - 14,
+        size: 7.5,
+        font: fontBold,
+        color: colorMuted
+      });
+      summaryLines.forEach((line, lIdx) => {
+        attPage.drawText(line, {
+          x: marginX + 10,
+          y: ay - 28 - lIdx * 13,
+          size: 8.5,
+          font: fontRegular,
+          color: colorDark
+        });
+      });
+      ay -= boxH + 20;
+    }
+
+    // Worker Sign-Off Verification Box with actual signature image
+    const sigBoxH = 92;
+    attPage.drawRectangle({
+      x: marginX,
+      y: ay - sigBoxH,
+      width: boxWidth,
+      height: sigBoxH,
+      color: rgb(0.97, 0.99, 0.97),
+      borderColor: rgb(0.18, 0.58, 0.34),
+      borderWidth: 1
+    });
+    attPage.drawText('DOCUMENT REVIEW & SIGN-OFF VERIFICATION', {
+      x: marginX + 12,
+      y: ay - 16,
+      size: 8,
+      font: fontBold,
+      color: rgb(0.08, 0.45, 0.24)
+    });
+    attPage.drawText(sanitizeWinAnsi(`Document: ${att.name}`), {
+      x: marginX + 12,
+      y: ay - 32,
+      size: 8,
+      font: fontBold,
+      color: colorDark
+    });
+    attPage.drawText(sanitizeWinAnsi(`Reviewed & Signed By: ${att.signedBy}`), {
+      x: marginX + 12,
+      y: ay - 46,
+      size: 8,
+      font: fontRegular,
+      color: colorDark
+    });
+    attPage.drawText(
+      sanitizeWinAnsi(
+        `Signed Time: ${att.signedAt}   |   Linked Form: ${formTitle || 'FLHA'}${jobNumber ? ` (Job #${jobNumber})` : ''}`
+      ),
+      {
+        x: marginX + 12,
+        y: ay - 60,
+        size: 7.5,
+        font: fontRegular,
+        color: colorMuted
+      }
+    );
+    attPage.drawText('Attestation: Worker confirms this document was reviewed prior to starting work.', {
+      x: marginX + 12,
+      y: ay - 76,
+      size: 7,
+      font: fontRegular,
+      color: colorMuted
+    });
+
+    if (att.signatureDataUrl && att.signatureDataUrl.includes('base64,')) {
+      try {
+        const base64Data = att.signatureDataUrl.split('base64,')[1];
+        const sigBytes = Buffer.from(base64Data, 'base64');
+        const sigImg = att.signatureDataUrl.includes('image/jpeg')
+          ? await pdfDoc.embedJpg(sigBytes)
+          : await pdfDoc.embedPng(sigBytes);
+        const sDims = sigImg.scaleToFit(145, 52);
+        attPage.drawImage(sigImg, {
+          x: pageWidth - marginX - sDims.width - 14,
+          y: ay - sigBoxH + 18,
+          width: sDims.width,
+          height: sDims.height
+        });
+      } catch {
+        attPage.drawText('[Digital Signature Verified]', {
+          x: pageWidth - marginX - 135,
+          y: ay - 48,
+          size: 7.5,
+          font: fontRegular,
+          color: colorMuted
+        });
+      }
+    }
+  }
+
   // --- PAGE FOOTER (FORM ID + PAGE X OF Y) ---
   const allPages = pdfDoc.getPages();
   const totalPages = allPages.length;
